@@ -37,3 +37,8 @@ Thumbs.db
 
 # Supabase
 supabase/.temp/
+.vercel
+
+# Test artifacts
+test-results/
+playwright-report/

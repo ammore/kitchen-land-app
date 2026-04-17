@@ -1,10 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
 
-const anthropic = new Anthropic({
-  apiKey: process.env.ANTHROPIC_API_KEY,
-});
-
 const INVENTORY_PARSE_SYSTEM_PROMPT = `You are a kitchen inventory parser. The user will give you raw text (from a voice transcription, a CSA email, or a typed list) describing food items they have in their kitchen. 
 
 Extract each item and return a JSON array. Each item should have:
@@ -29,6 +25,8 @@ export async function POST(req: NextRequest) {
     if (!text || typeof text !== 'string') {
       return NextResponse.json({ error: 'Text input required' }, { status: 400 });
     }
+
+    const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
     const message = await anthropic.messages.create({
       model: 'claude-sonnet-4-20250514',

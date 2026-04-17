@@ -1,10 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import OpenAI from 'openai';
 
-const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY,
-});
-
 export async function POST(req: NextRequest) {
   try {
     const formData = await req.formData();
@@ -13,6 +9,8 @@ export async function POST(req: NextRequest) {
     if (!audioFile) {
       return NextResponse.json({ error: 'Audio file required' }, { status: 400 });
     }
+
+    const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
     const transcription = await openai.audio.transcriptions.create({
       file: audioFile,

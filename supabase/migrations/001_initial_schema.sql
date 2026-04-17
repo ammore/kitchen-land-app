@@ -1,11 +1,11 @@
--- Kitchen Land — Initial Schema Migration
--- Run this in your Supabase SQL editor or via supabase db push
+-- Kitchen Land — Initial Schema Migration (idempotent)
+-- Safe to re-run; uses `if not exists` and drops policies before recreating.
 
 -- Enable UUID extension
 create extension if not exists "uuid-ossp";
 
 -- Users (extends Supabase auth.users)
-create table public.profiles (
+create table if not exists public.profiles (
   user_id uuid references auth.users(id) on delete cascade primary key,
   display_name text,
   preferences jsonb default '{}',
@@ -13,8 +13,8 @@ create table public.profiles (
 );
 
 -- Inventory Items
-create table public.inventory_items (
-  item_id uuid default uuid_generate_v4() primary key,
+create table if not exists public.inventory_items (
+  item_id uuid default gen_random_uuid() primary key,
   user_id uuid references auth.users(id) on delete cascade not null,
   name text not null,
   quantity text not null,
@@ -29,8 +29,8 @@ create table public.inventory_items (
 );
 
 -- Recipes (private per user — never shared)
-create table public.recipes (
-  recipe_id uuid default uuid_generate_v4() primary key,
+create table if not exists public.recipes (
+  recipe_id uuid default gen_random_uuid() primary key,
   user_id uuid references auth.users(id) on delete cascade not null,
   title text not null,
   description text,
@@ -46,8 +46,8 @@ create table public.recipes (
 );
 
 -- Meal Plans
-create table public.meal_plans (
-  plan_id uuid default uuid_generate_v4() primary key,
+create table if not exists public.meal_plans (
+  plan_id uuid default gen_random_uuid() primary key,
   user_id uuid references auth.users(id) on delete cascade not null,
   week_start_date date not null,
   created_at timestamptz default now(),
@@ -55,8 +55,8 @@ create table public.meal_plans (
 );
 
 -- Meal Plan Days
-create table public.meal_plan_days (
-  day_id uuid default uuid_generate_v4() primary key,
+create table if not exists public.meal_plan_days (
+  day_id uuid default gen_random_uuid() primary key,
   plan_id uuid references public.meal_plans(plan_id) on delete cascade not null,
   day_of_week text not null check (day_of_week in ('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday')),
   recipe_id uuid references public.recipes(recipe_id) on delete set null,
@@ -69,16 +69,16 @@ create table public.meal_plan_days (
 );
 
 -- Shopping Lists
-create table public.shopping_lists (
-  list_id uuid default uuid_generate_v4() primary key,
+create table if not exists public.shopping_lists (
+  list_id uuid default gen_random_uuid() primary key,
   plan_id uuid references public.meal_plans(plan_id) on delete cascade not null,
   user_id uuid references auth.users(id) on delete cascade not null,
   created_at timestamptz default now()
 );
 
 -- Shopping List Items
-create table public.shopping_list_items (
-  list_item_id uuid default uuid_generate_v4() primary key,
+create table if not exists public.shopping_list_items (
+  list_item_id uuid default gen_random_uuid() primary key,
   list_id uuid references public.shopping_lists(list_id) on delete cascade not null,
   ingredient_name text not null,
   quantity text not null,
@@ -89,8 +89,6 @@ create table public.shopping_list_items (
 );
 
 -- Row Level Security (RLS)
--- This enforces that users can ONLY access their own data
-
 alter table public.profiles enable row level security;
 alter table public.inventory_items enable row level security;
 alter table public.recipes enable row level security;
@@ -99,28 +97,30 @@ alter table public.meal_plan_days enable row level security;
 alter table public.shopping_lists enable row level security;
 alter table public.shopping_list_items enable row level security;
 
--- Profiles
+-- Policies (drop first to make this idempotent)
+drop policy if exists "Users can view own profile" on public.profiles;
+drop policy if exists "Users can update own profile" on public.profiles;
+drop policy if exists "Users can insert own profile" on public.profiles;
+drop policy if exists "Users can manage own inventory" on public.inventory_items;
+drop policy if exists "Users can manage own recipes" on public.recipes;
+drop policy if exists "Users can manage own meal plans" on public.meal_plans;
+drop policy if exists "Users can manage own meal plan days" on public.meal_plan_days;
+drop policy if exists "Users can manage own shopping lists" on public.shopping_lists;
+drop policy if exists "Users can manage own shopping list items" on public.shopping_list_items;
+
 create policy "Users can view own profile" on public.profiles for select using (auth.uid() = user_id);
 create policy "Users can update own profile" on public.profiles for update using (auth.uid() = user_id);
 create policy "Users can insert own profile" on public.profiles for insert with check (auth.uid() = user_id);
 
--- Inventory
 create policy "Users can manage own inventory" on public.inventory_items for all using (auth.uid() = user_id);
-
--- Recipes (fully isolated — no cross-user access ever)
 create policy "Users can manage own recipes" on public.recipes for all using (auth.uid() = user_id);
-
--- Meal Plans
 create policy "Users can manage own meal plans" on public.meal_plans for all using (auth.uid() = user_id);
 
--- Meal Plan Days (access via meal plan ownership)
 create policy "Users can manage own meal plan days" on public.meal_plan_days for all
   using (exists (select 1 from public.meal_plans where meal_plans.plan_id = meal_plan_days.plan_id and meal_plans.user_id = auth.uid()));
 
--- Shopping Lists
 create policy "Users can manage own shopping lists" on public.shopping_lists for all using (auth.uid() = user_id);
 
--- Shopping List Items (access via shopping list ownership)
 create policy "Users can manage own shopping list items" on public.shopping_list_items for all
   using (exists (select 1 from public.shopping_lists where shopping_lists.list_id = shopping_list_items.list_id and shopping_lists.user_id = auth.uid()));
 
@@ -129,11 +129,13 @@ create or replace function public.handle_new_user()
 returns trigger as $$
 begin
   insert into public.profiles (user_id, display_name)
-  values (new.id, new.raw_user_meta_data->>'full_name');
+  values (new.id, new.raw_user_meta_data->>'full_name')
+  on conflict (user_id) do nothing;
   return new;
 end;
 $$ language plpgsql security definer;
 
+drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
   after insert on auth.users
   for each row execute procedure public.handle_new_user();

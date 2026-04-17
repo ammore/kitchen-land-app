@@ -1,11 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
-import { buildMealPlanUserPrompt, MEAL_PLAN_SYSTEM_PROMPT } from '@kitchen-land/shared';
-import type { MealPlanGenerationInput, MealPlanAIResponse } from '@kitchen-land/shared';
-
-const anthropic = new Anthropic({
-  apiKey: process.env.ANTHROPIC_API_KEY,
-});
+import { buildMealPlanUserPrompt, MEAL_PLAN_SYSTEM_PROMPT } from '@/shared';
+import type { MealPlanGenerationInput, MealPlanAIResponse } from '@/shared';
 
 export async function POST(req: NextRequest) {
   try {
@@ -13,31 +9,37 @@ export async function POST(req: NextRequest) {
 
     const userPrompt = buildMealPlanUserPrompt(input);
 
+    const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
+
     const message = await anthropic.messages.create({
       model: 'claude-sonnet-4-20250514',
-      max_tokens: 2000,
+      max_tokens: 4096,
       system: MEAL_PLAN_SYSTEM_PROMPT,
       messages: [{ role: 'user', content: userPrompt }],
     });
 
     const rawText = message.content[0].type === 'text' ? message.content[0].text : '';
-
-    // Strip any accidental markdown fences
     const cleanText = rawText.replace(/```json|```/g, '').trim();
 
-    const mealPlan: MealPlanAIResponse = JSON.parse(cleanText);
+    let mealPlan: MealPlanAIResponse;
+    try {
+      mealPlan = JSON.parse(cleanText);
+    } catch {
+      throw new Error(
+        `AI returned a response that couldn't be parsed as JSON. First 200 chars: ${cleanText.slice(0, 200)}`
+      );
+    }
 
-    // Validate structure
     if (!mealPlan.days || mealPlan.days.length !== 7) {
-      throw new Error('Invalid meal plan structure: expected 7 days');
+      throw new Error(
+        `Invalid meal plan structure: expected 7 days, got ${mealPlan.days?.length ?? 0}`
+      );
     }
 
     return NextResponse.json(mealPlan);
   } catch (error) {
     console.error('Meal plan generation error:', error);
-    return NextResponse.json(
-      { error: 'Failed to generate meal plan. Please try again.' },
-      { status: 500 }
-    );
+    const message = error instanceof Error ? error.message : 'Failed to generate meal plan.';
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }
