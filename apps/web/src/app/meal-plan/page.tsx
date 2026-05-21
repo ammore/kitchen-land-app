@@ -7,6 +7,7 @@ import { fetchInventory } from '@/lib/inventory';
 import { fetchRecipes } from '@/lib/recipes';
 import {
   fetchActiveMealPlan,
+  fetchMostRecentArchivedPlan,
   saveMealPlan,
   deleteMealPlan,
   markDayCooked,
@@ -65,9 +66,10 @@ export default function MealPlanPage() {
     const supabase = createClient();
 
     try {
-      const [inventory, recipes] = await Promise.all([
+      const [inventory, recipes, previousPlan] = await Promise.all([
         fetchInventory(supabase),
         fetchRecipes(supabase),
+        fetchMostRecentArchivedPlan(supabase),
       ]);
 
       if (recipes.length === 0) {
@@ -79,12 +81,16 @@ export default function MealPlanPage() {
 
       const activeInventory = inventory.filter((i) => !i.used);
 
+      // Skip anti-repetition when the library is too small to absorb the constraint.
+      const previousMealPlan = recipes.length >= 5 ? previousPlan : null;
+
       const res = await fetch('/api/meal-plan/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           inventory: activeInventory,
           recipeLibrary: recipes,
+          previousMealPlan,
           userInput: preferences || undefined,
           weekStartDate: weekStart,
         }),

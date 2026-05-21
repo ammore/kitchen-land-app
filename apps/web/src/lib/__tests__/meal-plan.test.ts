@@ -1,5 +1,6 @@
 import {
   fetchActiveMealPlan,
+  fetchMostRecentArchivedPlan,
   saveMealPlan,
   deleteMealPlan,
   getNextMonday,
@@ -78,6 +79,44 @@ describe('fetchActiveMealPlan', () => {
     expect(result?.plan_id).toBe('p1');
     expect(result?.days).toHaveLength(1);
     expect(daysChain.eq).toHaveBeenCalledWith('plan_id', 'p1');
+  });
+});
+
+describe('fetchMostRecentArchivedPlan', () => {
+  it('returns null when no archived plan exists', async () => {
+    const { from } = makeMock({
+      maybeSingle: jest.fn().mockResolvedValue({ data: null, error: null }),
+    });
+
+    const result = await fetchMostRecentArchivedPlan({ from } as any);
+    expect(result).toBeNull();
+  });
+
+  it('queries meal_plans filtered by status=archived and most-recent first', async () => {
+    const plan = { plan_id: 'p-old', status: 'archived', week_start_date: '2026-04-13' };
+    const planChain: any = {
+      select: jest.fn().mockReturnThis(),
+      eq: jest.fn().mockReturnThis(),
+      order: jest.fn().mockReturnThis(),
+      limit: jest.fn().mockReturnThis(),
+      maybeSingle: jest.fn().mockResolvedValue({ data: plan, error: null }),
+    };
+    const daysChain: any = {
+      select: jest.fn().mockReturnThis(),
+      eq: jest.fn().mockReturnThis(),
+      order: jest.fn().mockResolvedValue({ data: [], error: null }),
+    };
+    const from = jest
+      .fn()
+      .mockImplementationOnce(() => planChain)
+      .mockImplementationOnce(() => daysChain);
+
+    const result = await fetchMostRecentArchivedPlan({ from } as any);
+
+    expect(planChain.eq).toHaveBeenCalledWith('status', 'archived');
+    expect(planChain.order).toHaveBeenCalledWith('created_at', { ascending: false });
+    expect(planChain.limit).toHaveBeenCalledWith(1);
+    expect(result?.plan_id).toBe('p-old');
   });
 });
 

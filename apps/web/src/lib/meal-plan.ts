@@ -46,6 +46,31 @@ export async function fetchActiveMealPlan(
   return { ...plan, days: (dayRows ?? []) as SavedMealPlan['days'] };
 }
 
+export async function fetchMostRecentArchivedPlan(
+  supabase: SupabaseClient
+): Promise<SavedMealPlan | null> {
+  const { data: plan, error } = await supabase
+    .from('meal_plans')
+    .select('*')
+    .eq('status', 'archived')
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (error) throw error;
+  if (!plan) return null;
+
+  const { data: dayRows, error: daysErr } = await supabase
+    .from('meal_plan_days')
+    .select('*, recipe:recipes(*)')
+    .eq('plan_id', plan.plan_id)
+    .order('position', { ascending: true });
+
+  if (daysErr) throw daysErr;
+
+  return { ...plan, days: (dayRows ?? []) as SavedMealPlan['days'] };
+}
+
 export async function saveMealPlan(
   supabase: SupabaseClient,
   userId: string,
