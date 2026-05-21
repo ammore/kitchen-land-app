@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import type { Recipe } from '@/shared';
 import { createClient } from '@/lib/supabase/client';
 import { fetchRecipes } from '@/lib/recipes';
+import { collectTags, filterRecipes } from '@/lib/recipe-filter';
 
 const COMPLEXITY_COLORS: Record<string, string> = {
   Easy: 'bg-green-100 text-green-800',
@@ -16,6 +17,8 @@ export default function RecipesPage() {
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [search, setSearch] = useState('');
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
 
   useEffect(() => {
     const supabase = createClient();
@@ -25,13 +28,32 @@ export default function RecipesPage() {
       .finally(() => setLoading(false));
   }, []);
 
+  const allTags = useMemo(() => collectTags(recipes), [recipes]);
+  const filtered = useMemo(
+    () => filterRecipes(recipes, search, selectedTags),
+    [recipes, search, selectedTags]
+  );
+
+  function toggleTag(tag: string) {
+    setSelectedTags((prev) =>
+      prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]
+    );
+  }
+
+  const hasRecipes = recipes.length > 0;
+  const isFiltering = search.trim().length > 0 || selectedTags.length > 0;
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-sage-800">Recipes</h1>
           <p className="text-sm text-gray-500 mt-1">
-            {loading ? 'Loading...' : `${recipes.length} recipe${recipes.length !== 1 ? 's' : ''}`}
+            {loading
+              ? 'Loading...'
+              : isFiltering
+                ? `${filtered.length} of ${recipes.length} recipe${recipes.length !== 1 ? 's' : ''}`
+                : `${recipes.length} recipe${recipes.length !== 1 ? 's' : ''}`}
           </p>
         </div>
         <Link
@@ -45,6 +67,46 @@ export default function RecipesPage() {
       {error && (
         <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-sm text-red-700">
           {error}
+        </div>
+      )}
+
+      {hasRecipes && (
+        <div className="space-y-3">
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search by title, ingredient, or tag…"
+            className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sage-400"
+          />
+          {allTags.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {allTags.map((tag) => {
+                const active = selectedTags.includes(tag);
+                return (
+                  <button
+                    key={tag}
+                    onClick={() => toggleTag(tag)}
+                    className={`text-xs px-2 py-1 rounded-full border transition-colors ${
+                      active
+                        ? 'bg-sage-600 text-white border-sage-600'
+                        : 'bg-white text-gray-600 border-gray-200 hover:border-sage-300'
+                    }`}
+                  >
+                    {tag}
+                  </button>
+                );
+              })}
+              {selectedTags.length > 0 && (
+                <button
+                  onClick={() => setSelectedTags([])}
+                  className="text-xs px-2 py-1 text-gray-500 hover:text-sage-700"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -63,9 +125,24 @@ export default function RecipesPage() {
         </div>
       )}
 
-      {recipes.length > 0 && (
+      {hasRecipes && filtered.length === 0 && (
+        <div className="text-center py-10 bg-white border border-gray-200 rounded-xl">
+          <p className="text-gray-400 text-sm">No recipes match your filters.</p>
+          <button
+            onClick={() => {
+              setSearch('');
+              setSelectedTags([]);
+            }}
+            className="text-sm text-sage-700 hover:text-sage-800 mt-2"
+          >
+            Clear filters
+          </button>
+        </div>
+      )}
+
+      {filtered.length > 0 && (
         <ul className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {recipes.map((r) => (
+          {filtered.map((r) => (
             <li key={r.recipe_id}>
               <Link
                 href={`/recipes/${r.recipe_id}`}
