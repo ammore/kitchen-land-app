@@ -96,7 +96,7 @@ export default function WeekPlan({ days, onToggleCooked }: Props) {
                       onClick={() =>
                         onToggleCooked(entry.day_id!, entry.recipe_id, !entry.cooked_at)
                       }
-                      className={`mt-2 text-xs font-medium transition-colors ${
+                      className={`mt-2 text-xs font-medium transition-colors print-hide ${
                         entry.cooked_at
                           ? 'text-sage-700 hover:text-sage-800'
                           : 'text-gray-400 hover:text-sage-700'

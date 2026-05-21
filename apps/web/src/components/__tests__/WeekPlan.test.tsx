@@ -64,4 +64,15 @@ describe('WeekPlan', () => {
     expect(note).toBeInTheDocument();
     expect(note.className).toContain('italic');
   });
+
+  it('marks the Mark-as-cooked button with print-hide so it disappears in print mode', () => {
+    const days: DayEntry[] = [
+      { day: 'Monday', meal_name: 'Salad', day_id: 'd1', recipe_id: 'r1' },
+    ];
+
+    render(<WeekPlan days={days} onToggleCooked={() => {}} />);
+
+    const button = screen.getByRole('button', { name: /Mark as cooked/i });
+    expect(button.className).toContain('print-hide');
+  });
 });

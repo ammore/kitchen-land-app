@@ -328,35 +328,50 @@ export default function MealPlanPage() {
       )}
 
       {stage === 'saved' && plan && (
-        <div className="space-y-4">
-          <div className="flex items-baseline justify-between">
+        <div className="space-y-4 print-stack">
+          <div className="hidden print:block">
+            <h2 className="text-xl font-bold text-sage-800">
+              Meal Plan — Week of {formatWeek(plan.week_start_date)}
+            </h2>
+          </div>
+          <div className="flex items-baseline justify-between print-hide">
             <p className="text-sm text-gray-500">
               Week of <span className="font-medium text-sage-700">{formatWeek(plan.week_start_date)}</span>
             </p>
-            <button
-              onClick={handleRegenerate}
-              className="text-sm text-sage-700 hover:text-sage-800"
-            >
-              Generate a new plan →
-            </button>
+            <div className="flex items-center gap-4">
+              <button
+                onClick={() => window.print()}
+                className="text-sm text-sage-700 hover:text-sage-800"
+              >
+                Print
+              </button>
+              <button
+                onClick={handleRegenerate}
+                className="text-sm text-sage-700 hover:text-sage-800"
+              >
+                Generate a new plan →
+              </button>
+            </div>
           </div>
 
-          <WeekPlan
-            days={plan.days.map<DayEntry>((d) => ({
-              day: d.day_of_week,
-              meal_name: d.recipe?.title ?? d.custom_meal_name ?? 'Unnamed meal',
-              complexity: d.recipe?.prep_complexity,
-              note: d.ai_note,
-              key_inventory_items_used: d.key_inventory_items_used,
-              from_library: d.from_library,
-              recipe_id: d.recipe_id,
-              day_id: d.day_id,
-              cooked_at: d.cooked_at,
-            }))}
-            onToggleCooked={handleToggleCooked}
-          />
+          <div className="print-tight">
+            <WeekPlan
+              days={plan.days.map<DayEntry>((d) => ({
+                day: d.day_of_week,
+                meal_name: d.recipe?.title ?? d.custom_meal_name ?? 'Unnamed meal',
+                complexity: d.recipe?.prep_complexity,
+                note: d.ai_note,
+                key_inventory_items_used: d.key_inventory_items_used,
+                from_library: d.from_library,
+                recipe_id: d.recipe_id,
+                day_id: d.day_id,
+                cooked_at: d.cooked_at,
+              }))}
+              onToggleCooked={handleToggleCooked}
+            />
+          </div>
 
-          <div className="pt-4 border-t border-gray-100">
+          <div className="pt-4 border-t border-gray-100 print-hide">
             <button
               onClick={handleDelete}
               className="text-sm text-red-600 hover:text-red-700"

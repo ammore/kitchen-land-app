@@ -9,3 +9,31 @@ html {
 body {
   font-family: system-ui, -apple-system, sans-serif;
 }
+
+@media print {
+  nav,
+  .print-hide {
+    display: none !important;
+  }
+
+  body {
+    background: white !important;
+  }
+
+  main {
+    padding: 0 !important;
+    max-width: none !important;
+  }
+
+  .print-stack {
+    page-break-inside: avoid;
+  }
+
+  /* Tighten the meal plan so a full week fits on one page */
+  .print-tight li {
+    padding: 0.5rem 0.75rem !important;
+    border-color: #d1d5db !important;
+    background: white !important;
+    page-break-inside: avoid;
+  }
+}
