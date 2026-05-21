@@ -14,7 +14,13 @@ export async function POST(req: NextRequest) {
     const message = await anthropic.messages.create({
       model: 'claude-sonnet-4-20250514',
       max_tokens: 4096,
-      system: MEAL_PLAN_SYSTEM_PROMPT,
+      system: [
+        {
+          type: 'text',
+          text: MEAL_PLAN_SYSTEM_PROMPT,
+          cache_control: { type: 'ephemeral' },
+        },
+      ],
       messages: [{ role: 'user', content: userPrompt }],
     });
 
