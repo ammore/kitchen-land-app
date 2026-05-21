@@ -3,6 +3,7 @@ import type {
   MealPlan,
   MealPlanDay,
   MealPlanAIResponse,
+  MealPlanStatus,
   Recipe,
   DayOfWeek,
 } from '@/shared';
@@ -152,6 +153,43 @@ export async function markDayCooked(
 
     if (updateErr) throw updateErr;
   }
+}
+
+export interface RecipeUsage {
+  plan_id: string;
+  week_start_date: string;
+  status: MealPlanStatus;
+  day_of_week: DayOfWeek;
+  cooked_at: string | null;
+}
+
+export async function fetchPlansUsingRecipe(
+  supabase: SupabaseClient,
+  recipeId: string
+): Promise<RecipeUsage[]> {
+  const { data, error } = await supabase
+    .from('meal_plan_days')
+    .select('day_of_week, cooked_at, plan:meal_plans(plan_id, week_start_date, status)')
+    .eq('recipe_id', recipeId);
+
+  if (error) throw error;
+
+  const rows = (data ?? []) as unknown as Array<{
+    day_of_week: DayOfWeek;
+    cooked_at: string | null;
+    plan: { plan_id: string; week_start_date: string; status: MealPlanStatus } | null;
+  }>;
+
+  return rows
+    .filter((r) => r.plan)
+    .map((r) => ({
+      plan_id: r.plan!.plan_id,
+      week_start_date: r.plan!.week_start_date,
+      status: r.plan!.status,
+      day_of_week: r.day_of_week,
+      cooked_at: r.cooked_at,
+    }))
+    .sort((a, b) => b.week_start_date.localeCompare(a.week_start_date));
 }
 
 export async function deleteMealPlan(

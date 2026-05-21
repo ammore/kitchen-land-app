@@ -1,6 +1,7 @@
 import {
   fetchActiveMealPlan,
   fetchMostRecentArchivedPlan,
+  fetchPlansUsingRecipe,
   saveMealPlan,
   deleteMealPlan,
   getNextMonday,
@@ -117,6 +118,72 @@ describe('fetchMostRecentArchivedPlan', () => {
     expect(planChain.order).toHaveBeenCalledWith('created_at', { ascending: false });
     expect(planChain.limit).toHaveBeenCalledWith(1);
     expect(result?.plan_id).toBe('p-old');
+  });
+});
+
+describe('fetchPlansUsingRecipe', () => {
+  it('returns plan usages sorted by most recent week first', async () => {
+    const rows = [
+      {
+        day_of_week: 'Wednesday',
+        cooked_at: null,
+        plan: { plan_id: 'p-old', week_start_date: '2026-04-13', status: 'archived' },
+      },
+      {
+        day_of_week: 'Monday',
+        cooked_at: '2026-04-21T19:00:00Z',
+        plan: { plan_id: 'p-new', week_start_date: '2026-04-20', status: 'active' },
+      },
+    ];
+
+    const chain: any = {
+      select: jest.fn().mockReturnThis(),
+      eq: jest.fn().mockResolvedValue({ data: rows, error: null }),
+    };
+    const from = jest.fn().mockReturnValue(chain);
+
+    const result = await fetchPlansUsingRecipe({ from } as any, 'recipe-1');
+
+    expect(from).toHaveBeenCalledWith('meal_plan_days');
+    expect(chain.eq).toHaveBeenCalledWith('recipe_id', 'recipe-1');
+    expect(result).toHaveLength(2);
+    expect(result[0].plan_id).toBe('p-new');
+    expect(result[0].status).toBe('active');
+    expect(result[0].cooked_at).toBe('2026-04-21T19:00:00Z');
+    expect(result[1].plan_id).toBe('p-old');
+  });
+
+  it('filters out day rows with no joined plan', async () => {
+    const rows = [
+      { day_of_week: 'Monday', cooked_at: null, plan: null },
+      {
+        day_of_week: 'Tuesday',
+        cooked_at: null,
+        plan: { plan_id: 'p1', week_start_date: '2026-04-20', status: 'active' },
+      },
+    ];
+
+    const chain: any = {
+      select: jest.fn().mockReturnThis(),
+      eq: jest.fn().mockResolvedValue({ data: rows, error: null }),
+    };
+    const from = jest.fn().mockReturnValue(chain);
+
+    const result = await fetchPlansUsingRecipe({ from } as any, 'recipe-1');
+
+    expect(result).toHaveLength(1);
+    expect(result[0].plan_id).toBe('p1');
+  });
+
+  it('returns empty array when no usages found', async () => {
+    const chain: any = {
+      select: jest.fn().mockReturnThis(),
+      eq: jest.fn().mockResolvedValue({ data: [], error: null }),
+    };
+    const from = jest.fn().mockReturnValue(chain);
+
+    const result = await fetchPlansUsingRecipe({ from } as any, 'recipe-1');
+    expect(result).toEqual([]);
   });
 });
 
