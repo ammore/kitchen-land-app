@@ -65,4 +65,14 @@ describe('POST /api/meal-plan/generate', () => {
     expect(typeof call.system[0].text).toBe('string');
     expect(call.system[0].text.length).toBeGreaterThan(0);
   });
+
+  it('uses the shared MEAL_PLAN_MODEL constant', async () => {
+    const { MEAL_PLAN_MODEL } = await import('@/shared');
+
+    await POST(
+      makeRequest({ inventory: [], recipeLibrary: [], weekStartDate: '2026-05-25' })
+    );
+
+    expect(createMock.mock.calls[0][0].model).toBe(MEAL_PLAN_MODEL);
+  });
 });

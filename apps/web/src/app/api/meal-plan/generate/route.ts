@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
-import { buildMealPlanUserPrompt, MEAL_PLAN_SYSTEM_PROMPT } from '@/shared';
+import { buildMealPlanUserPrompt, MEAL_PLAN_MODEL, MEAL_PLAN_SYSTEM_PROMPT } from '@/shared';
 import type { MealPlanGenerationInput, MealPlanAIResponse } from '@/shared';
 
 export async function POST(req: NextRequest) {
@@ -12,7 +12,7 @@ export async function POST(req: NextRequest) {
     const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
     const message = await anthropic.messages.create({
-      model: 'claude-sonnet-4-20250514',
+      model: MEAL_PLAN_MODEL,
       max_tokens: 4096,
       system: [
         {
