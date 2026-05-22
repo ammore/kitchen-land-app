@@ -190,7 +190,7 @@ export default function InventoryPage() {
                 : 'text-gray-500 hover:text-gray-700'
             }`}
           >
-            Paste a list (AI)
+            Voice or paste (AI)
           </button>
         </div>
 
