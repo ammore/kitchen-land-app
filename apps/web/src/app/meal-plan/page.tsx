@@ -11,11 +11,13 @@ import {
   saveMealPlan,
   deleteMealPlan,
   markDayCooked,
+  replaceMealPlanDay,
   getNextMonday,
   type SavedMealPlan,
 } from '@/lib/meal-plan';
-import type { MealPlanAIResponse } from '@/shared';
+import type { DayOfWeek, MealPlanAIDayOutput, MealPlanAIResponse, SwapDayInput } from '@/shared';
 import WeekPlan, { type DayEntry } from '@/components/WeekPlan';
+import SwapDayPanel from '@/components/SwapDayPanel';
 
 type Stage = 'loading' | 'empty' | 'generating' | 'preview' | 'saved';
 
@@ -29,6 +31,10 @@ export default function MealPlanPage() {
   const [saving, setSaving] = useState(false);
   const [recipeCount, setRecipeCount] = useState(0);
   const [inventoryCount, setInventoryCount] = useState(0);
+  const [swappingDay, setSwappingDay] = useState<DayOfWeek | null>(null);
+  const [swapSuggestion, setSwapSuggestion] = useState<MealPlanAIDayOutput | null>(null);
+  const [swapLoading, setSwapLoading] = useState(false);
+  const [swapError, setSwapError] = useState('');
 
   useEffect(() => {
     const supabase = createClient();
@@ -148,6 +154,87 @@ export default function MealPlanPage() {
   function handleRegenerate() {
     setPreview(null);
     setStage('empty');
+  }
+
+  function handleRequestSwap(day: DayOfWeek) {
+    setSwappingDay(day);
+    setSwapSuggestion(null);
+    setSwapError('');
+  }
+
+  function handleCancelSwap() {
+    setSwappingDay(null);
+    setSwapSuggestion(null);
+    setSwapError('');
+  }
+
+  async function handleSuggestSwap(preference: string) {
+    if (!plan || !swappingDay) return;
+
+    setSwapLoading(true);
+    setSwapError('');
+
+    try {
+      const supabase = createClient();
+      const [inventory, recipes] = await Promise.all([
+        fetchInventory(supabase),
+        fetchRecipes(supabase),
+      ]);
+
+      const input: SwapDayInput = {
+        inventory: inventory.filter((i) => !i.used),
+        recipeLibrary: recipes,
+        weekStartDate: plan.week_start_date,
+        currentPlanDays: plan.days.map((d) => ({
+          day: d.day_of_week,
+          meal_name: d.recipe?.title ?? d.custom_meal_name ?? 'Unnamed meal',
+          from_library: d.from_library,
+          recipe_id: d.recipe_id ?? null,
+        })),
+        targetDay: swappingDay,
+        preference: preference.trim() || undefined,
+      };
+
+      const res = await fetch('/api/meal-plan/swap-day', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      });
+
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({ error: 'Swap failed' }));
+        throw new Error(body.error || 'Swap failed');
+      }
+
+      const suggestion: MealPlanAIDayOutput = await res.json();
+      setSwapSuggestion(suggestion);
+    } catch (err) {
+      setSwapError(err instanceof Error ? err.message : 'Failed to suggest swap');
+    } finally {
+      setSwapLoading(false);
+    }
+  }
+
+  async function handleAcceptSwap() {
+    if (!plan || !swappingDay || !swapSuggestion) return;
+
+    const day = plan.days.find((d) => d.day_of_week === swappingDay);
+    if (!day) return;
+
+    const supabase = createClient();
+
+    try {
+      await replaceMealPlanDay(supabase, day.day_id, swapSuggestion);
+
+      const refreshed = await fetchActiveMealPlan(supabase);
+      if (refreshed) setPlan(refreshed);
+
+      setSwappingDay(null);
+      setSwapSuggestion(null);
+      setSwapError('');
+    } catch (err) {
+      setSwapError(err instanceof Error ? err.message : 'Failed to save swap');
+    }
   }
 
   async function handleToggleCooked(
@@ -368,8 +455,29 @@ export default function MealPlanPage() {
                 cooked_at: d.cooked_at,
               }))}
               onToggleCooked={handleToggleCooked}
+              onRequestSwap={handleRequestSwap}
+              swappingDay={swappingDay}
             />
           </div>
+
+          {swappingDay && (
+            <div className="print-hide">
+              <SwapDayPanel
+                targetDay={swappingDay}
+                currentMealName={
+                  plan.days.find((d) => d.day_of_week === swappingDay)?.recipe?.title ??
+                  plan.days.find((d) => d.day_of_week === swappingDay)?.custom_meal_name ??
+                  'this meal'
+                }
+                suggestion={swapSuggestion}
+                loading={swapLoading}
+                error={swapError}
+                onSuggest={handleSuggestSwap}
+                onAccept={handleAcceptSwap}
+                onCancel={handleCancelSwap}
+              />
+            </div>
+          )}
 
           <div className="pt-4 border-t border-gray-100 print-hide">
             <button

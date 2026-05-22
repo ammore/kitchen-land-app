@@ -3,6 +3,7 @@ import type {
   MealPlan,
   MealPlanDay,
   MealPlanAIResponse,
+  MealPlanAIDayOutput,
   MealPlanStatus,
   Recipe,
   DayOfWeek,
@@ -116,6 +117,26 @@ export async function saveMealPlan(
   const loaded = await fetchActiveMealPlan(supabase);
   if (!loaded) throw new Error('Saved plan could not be read back.');
   return loaded;
+}
+
+export async function replaceMealPlanDay(
+  supabase: SupabaseClient,
+  dayId: string,
+  suggestion: MealPlanAIDayOutput
+): Promise<void> {
+  const { error } = await supabase
+    .from('meal_plan_days')
+    .update({
+      recipe_id: suggestion.recipe_id,
+      custom_meal_name: suggestion.from_library ? null : suggestion.meal_name,
+      from_library: suggestion.from_library,
+      key_inventory_items_used: suggestion.key_inventory_items_used ?? [],
+      ai_note: suggestion.note,
+      cooked_at: null,
+    })
+    .eq('day_id', dayId);
+
+  if (error) throw error;
 }
 
 export async function markDayCooked(

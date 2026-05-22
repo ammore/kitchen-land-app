@@ -33,9 +33,11 @@ export interface DayEntry {
 interface Props {
   days: DayEntry[];
   onToggleCooked?: (dayId: string, recipeId: string | null | undefined, cooked: boolean) => void;
+  onRequestSwap?: (day: DayOfWeek) => void;
+  swappingDay?: DayOfWeek | null;
 }
 
-export default function WeekPlan({ days, onToggleCooked }: Props) {
+export default function WeekPlan({ days, onToggleCooked, onRequestSwap, swappingDay }: Props) {
   const byDay = new Map(days.map((d) => [d.day, d]));
 
   return (
@@ -91,20 +93,30 @@ export default function WeekPlan({ days, onToggleCooked }: Props) {
                       Uses: {entry.key_inventory_items_used.join(', ')}
                     </p>
                   )}
-                  {onToggleCooked && entry.day_id && (
-                    <button
-                      onClick={() =>
-                        onToggleCooked(entry.day_id!, entry.recipe_id, !entry.cooked_at)
-                      }
-                      className={`mt-2 text-xs font-medium transition-colors print-hide ${
-                        entry.cooked_at
-                          ? 'text-sage-700 hover:text-sage-800'
-                          : 'text-gray-400 hover:text-sage-700'
-                      }`}
-                    >
-                      {entry.cooked_at ? '✓ Cooked — undo' : 'Mark as cooked'}
-                    </button>
-                  )}
+                  <div className="flex items-center gap-3 mt-2 print-hide">
+                    {onToggleCooked && entry.day_id && (
+                      <button
+                        onClick={() =>
+                          onToggleCooked(entry.day_id!, entry.recipe_id, !entry.cooked_at)
+                        }
+                        className={`text-xs font-medium transition-colors ${
+                          entry.cooked_at
+                            ? 'text-sage-700 hover:text-sage-800'
+                            : 'text-gray-400 hover:text-sage-700'
+                        }`}
+                      >
+                        {entry.cooked_at ? '✓ Cooked — undo' : 'Mark as cooked'}
+                      </button>
+                    )}
+                    {onRequestSwap && !entry.cooked_at && swappingDay !== entry.day && (
+                      <button
+                        onClick={() => onRequestSwap(entry.day)}
+                        className="text-xs font-medium text-gray-400 hover:text-peach-600"
+                      >
+                        Swap
+                      </button>
+                    )}
+                  </div>
                 </>
               ) : (
                 <p className="text-sm text-gray-300">No meal assigned</p>

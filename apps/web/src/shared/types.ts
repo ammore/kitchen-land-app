@@ -120,6 +120,20 @@ export interface MealPlanGenerationInput {
   weekStartDate: string;
 }
 
+export interface SwapDayInput {
+  inventory: InventoryItem[];
+  recipeLibrary: Recipe[];
+  weekStartDate: string;
+  currentPlanDays: Array<{
+    day: DayOfWeek;
+    meal_name: string;
+    from_library: boolean;
+    recipe_id: string | null;
+  }>;
+  targetDay: DayOfWeek;
+  preference?: string;
+}
+
 export interface MealPlanAIResponse {
   week_start_date: string;
   inventory_coverage_warning: string | null;

@@ -5,6 +5,7 @@ import {
   saveMealPlan,
   deleteMealPlan,
   getNextMonday,
+  replaceMealPlanDay,
 } from '../meal-plan';
 
 function makeMock(responses: Record<string, any>) {
@@ -309,6 +310,78 @@ describe('markDayCooked', () => {
 
     expect(dayChain.update).toHaveBeenCalledWith({ cooked_at: null });
     expect(from).toHaveBeenCalledTimes(1); // no recipe update
+  });
+});
+
+describe('replaceMealPlanDay', () => {
+  it('writes recipe_id and clears custom_meal_name when suggestion is from library', async () => {
+    const { from, chain } = makeMock({
+      eq: jest.fn().mockResolvedValue({ error: null }),
+    });
+
+    await replaceMealPlanDay({ from } as any, 'day-1', {
+      day: 'Monday',
+      meal_name: 'Kale Caesar',
+      recipe_id: 'r1',
+      from_library: true,
+      key_inventory_items_used: ['kale'],
+      complexity: 'Easy',
+      note: 'Uses the kale.',
+    });
+
+    expect(chain.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipe_id: 'r1',
+        custom_meal_name: null,
+        from_library: true,
+        key_inventory_items_used: ['kale'],
+        ai_note: 'Uses the kale.',
+        cooked_at: null,
+      })
+    );
+    expect(chain.eq).toHaveBeenCalledWith('day_id', 'day-1');
+  });
+
+  it('writes custom_meal_name when suggestion is not from library', async () => {
+    const { from, chain } = makeMock({
+      eq: jest.fn().mockResolvedValue({ error: null }),
+    });
+
+    await replaceMealPlanDay({ from } as any, 'day-2', {
+      day: 'Tuesday',
+      meal_name: 'Leftovers remix',
+      recipe_id: null,
+      from_library: false,
+      key_inventory_items_used: [],
+      complexity: 'Easy',
+      note: 'Clearing the fridge.',
+    });
+
+    expect(chain.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        recipe_id: null,
+        custom_meal_name: 'Leftovers remix',
+        from_library: false,
+      })
+    );
+  });
+
+  it('clears cooked_at so a previously-cooked day can be re-cooked after swap', async () => {
+    const { from, chain } = makeMock({
+      eq: jest.fn().mockResolvedValue({ error: null }),
+    });
+
+    await replaceMealPlanDay({ from } as any, 'day-3', {
+      day: 'Wednesday',
+      meal_name: 'Stew',
+      recipe_id: null,
+      from_library: false,
+      key_inventory_items_used: [],
+      complexity: 'Medium',
+      note: '',
+    });
+
+    expect(chain.update.mock.calls[0][0].cooked_at).toBeNull();
   });
 });
 

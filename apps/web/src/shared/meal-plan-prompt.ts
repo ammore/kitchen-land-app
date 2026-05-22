@@ -1,4 +1,4 @@
-import type { MealPlanGenerationInput, MealPlanAIResponse } from './types';
+import type { MealPlanGenerationInput, MealPlanAIResponse, SwapDayInput } from './types';
 
 export const MEAL_PLAN_SYSTEM_PROMPT = `You are a meal planning assistant for Kitchen Land, a personal meal planning app. Your job is to generate a thoughtful 7-day dinner plan based on the user's current kitchen inventory, their personal recipe library, and any preferences they've shared for the week.
 
@@ -65,6 +65,68 @@ General notes or preferences for the whole week:
 ${userInput || 'No additional preferences this week.'}
 
 Please generate my 7-day dinner plan for the week starting ${weekStartDate}.`;
+}
+
+export const SWAP_DAY_SYSTEM_PROMPT = `You are a meal planning assistant for Kitchen Land. The user has a saved 7-day meal plan and wants a single replacement suggestion for one specific day.
+
+Rules:
+
+1. Suggest ONE replacement meal for the target day only. Do not return a full week.
+
+2. Do NOT suggest the meal currently on the target day. Do NOT suggest any meal that already appears elsewhere in this week's plan — variety matters.
+
+3. Honor the user's preference note if provided. It's the strongest constraint after the no-repeat rule.
+
+4. Prefer meals from the user's recipe library. If a library recipe fits, set from_library to true and include its recipe_id. Otherwise propose a custom meal and set from_library to false with recipe_id null.
+
+5. Use perishable inventory when possible, but the priority order is: user preference > no-repeat > inventory fit > library preference.
+
+6. Match the complexity tone of the day. If the user notes the day is easy/quick, suggest Easy. If they want involved, suggest Involved.
+
+7. OUTPUT FORMAT — respond with a single JSON object matching this schema, no preamble, no markdown:
+{
+  "day": "<the target day>",
+  "meal_name": "...",
+  "recipe_id": "<uuid or null>",
+  "from_library": <bool>,
+  "key_inventory_items_used": [...],
+  "complexity": "Easy" | "Medium" | "Involved",
+  "note": "<one sentence explaining the choice>"
+}`;
+
+export function buildSwapDayUserPrompt(input: SwapDayInput): string {
+  const { inventory, recipeLibrary, currentPlanDays, targetDay, preference, weekStartDate } = input;
+
+  const inventoryText = inventory
+    .map(item =>
+      `- ${item.name}, ${item.quantity}${item.unit ? ' ' + item.unit : ''} — Perishability: ${item.perishability_tier}${item.expiration_date ? `, Expires: ${item.expiration_date}` : ''}`
+    )
+    .join('\n');
+
+  const recipeText = recipeLibrary
+    .map(r =>
+      `- ${r.title} (ID: ${r.recipe_id}) | Ingredients: ${r.ingredients.map(i => i.name).join(', ')} | Complexity: ${r.prep_complexity}`
+    )
+    .join('\n');
+
+  const currentDay = currentPlanDays.find((d) => d.day === targetDay);
+  const otherDays = currentPlanDays
+    .filter((d) => d.day !== targetDay)
+    .map((d) => `- ${d.day}: ${d.meal_name}`)
+    .join('\n');
+
+  return `My current kitchen inventory:
+${inventoryText}
+
+My recipe library:
+${recipeText}
+
+This week's plan (starting ${weekStartDate}) — do NOT suggest any of these:
+${otherDays}
+
+I want to replace ${targetDay}, which is currently "${currentDay?.meal_name ?? 'unknown'}". Suggest a different meal.
+
+${preference ? `What I want instead: ${preference}` : 'No specific preference — pick something that fits the rest of the week.'}`;
 }
 
 export async function generateMealPlan(input: MealPlanGenerationInput): Promise<MealPlanAIResponse> {

@@ -65,7 +65,7 @@ describe('WeekPlan', () => {
     expect(note.className).toContain('italic');
   });
 
-  it('marks the Mark-as-cooked button with print-hide so it disappears in print mode', () => {
+  it('hides day-level action buttons in print mode via print-hide wrapper', () => {
     const days: DayEntry[] = [
       { day: 'Monday', meal_name: 'Salad', day_id: 'd1', recipe_id: 'r1' },
     ];
@@ -73,6 +73,47 @@ describe('WeekPlan', () => {
     render(<WeekPlan days={days} onToggleCooked={() => {}} />);
 
     const button = screen.getByRole('button', { name: /Mark as cooked/i });
-    expect(button.className).toContain('print-hide');
+    const wrapper = button.parentElement!;
+    expect(wrapper.className).toContain('print-hide');
+  });
+
+  it('renders a Swap button when onRequestSwap is provided', () => {
+    const onRequestSwap = jest.fn();
+    const days: DayEntry[] = [
+      { day: 'Monday', meal_name: 'Salad', day_id: 'd1', recipe_id: 'r1' },
+    ];
+
+    render(<WeekPlan days={days} onRequestSwap={onRequestSwap} />);
+
+    const swap = screen.getByRole('button', { name: /Swap/i });
+    swap.click();
+    expect(onRequestSwap).toHaveBeenCalledWith('Monday');
+  });
+
+  it('hides the Swap button for the day currently being swapped', () => {
+    const days: DayEntry[] = [
+      { day: 'Monday', meal_name: 'Salad', day_id: 'd1' },
+      { day: 'Tuesday', meal_name: 'Pasta', day_id: 'd2' },
+    ];
+
+    render(<WeekPlan days={days} onRequestSwap={() => {}} swappingDay="Monday" />);
+
+    const swapButtons = screen.getAllByRole('button', { name: /Swap/i });
+    expect(swapButtons).toHaveLength(1); // only Tuesday's Swap remains
+  });
+
+  it('hides the Swap button for a cooked day', () => {
+    const days: DayEntry[] = [
+      {
+        day: 'Monday',
+        meal_name: 'Salad',
+        day_id: 'd1',
+        cooked_at: '2026-04-21T19:00:00Z',
+      },
+    ];
+
+    render(<WeekPlan days={days} onRequestSwap={() => {}} />);
+
+    expect(screen.queryByRole('button', { name: /^Swap$/i })).not.toBeInTheDocument();
   });
 });
