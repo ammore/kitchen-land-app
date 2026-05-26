@@ -72,6 +72,34 @@ push once the feature earns its keep.
 **Notes:** Probably the highest-effort feature in this doc. Good candidate for "prove
 value with email or .ics export first, add push later."
 
+### Prepped-meals inventory (get-out-of-jail-free cards)
+**Why:** Frozen lasagna, a quart of soup, leftover stew — these are zero-effort
+meals you can drop into the plan on a busy night to bail yourself out. They're
+not "ingredients I could cook" (inventory) and not "things I'd cook from scratch"
+(recipes). Today there's no place to track them, so the planner can't suggest
+them and the swap flow can't offer them as an easy-night option.
+
+What this would unlock:
+- AI plans an "easy" day → reaches for a prepped meal first
+- User clicks Swap on a busy day → "Use one of your freezer meals?" as a
+  one-tap option
+- Mark-as-cooked decrements the stash count; when it hits 0, it disappears
+  from suggestions until restocked
+
+**Rough sizing:** Multi-hour. Schema: probably a new `prepped_meals` table
+(name, count, location, made_on, expires_on, link to source recipe). The
+planner prompt needs a section listing prepped meals with the rule "prefer
+these on Easy or user-flagged busy days." Swap-day prompt gets the same.
+
+**Notes:** Open design questions:
+- New entity, not a flag on `recipes` — cooking is done, so no
+  ingredients/instructions are needed. Just identity + count + expiry.
+- Optionally link back to the source recipe ("I made my saved lasagna and
+  froze half") so the user can re-cook it later.
+- Phase 2: AI proactively suggests batch-cooking when it sees a free
+  weekend day + perishable inventory ("Saturday's open — double the
+  lasagna and freeze half?").
+
 ### Recipe search & tag filtering
 **Why:** Library will grow past what's browsable in a grid.
 **Rough sizing:** 1 hr. Client-side search over title/tags/ingredients; tag chips at top.
