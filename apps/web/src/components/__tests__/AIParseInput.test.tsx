@@ -82,126 +82,113 @@ describe('AIParseInput', () => {
     });
   });
 
-  describe('voice input', () => {
-    let mockStop: jest.Mock;
-    let mockGetUserMedia: jest.Mock;
-    let recorderInstances: Array<{
+  describe('voice input (Web Speech API)', () => {
+    let recognizerInstances: Array<{
       start: jest.Mock;
       stop: jest.Mock;
-      ondataavailable: ((e: { data: Blob }) => void) | null;
-      onstop: (() => void) | null;
+      continuous: boolean;
+      interimResults: boolean;
+      lang: string;
+      onresult: ((e: any) => void) | null;
+      onerror: ((e: any) => void) | null;
+      onend: (() => void) | null;
     }>;
 
     beforeEach(() => {
-      recorderInstances = [];
-      mockStop = jest.fn();
+      recognizerInstances = [];
 
-      mockGetUserMedia = jest.fn().mockResolvedValue({
-        getTracks: () => [{ stop: mockStop }],
-      });
-
-      Object.defineProperty(global.navigator, 'mediaDevices', {
-        value: { getUserMedia: mockGetUserMedia },
-        configurable: true,
-      });
-
-      (global as any).MediaRecorder = jest.fn().mockImplementation(() => {
-        const instance = {
+      (window as any).SpeechRecognition = jest.fn().mockImplementation(() => {
+        const instance: any = {
           start: jest.fn(),
           stop: jest.fn(),
-          ondataavailable: null as ((e: { data: Blob }) => void) | null,
-          onstop: null as (() => void) | null,
+          continuous: false,
+          interimResults: false,
+          lang: '',
+          onresult: null,
+          onerror: null,
+          onend: null,
         };
-        instance.stop.mockImplementation(() => instance.onstop?.());
-        recorderInstances.push(instance);
+        instance.stop.mockImplementation(() => instance.onend?.());
+        recognizerInstances.push(instance);
         return instance;
       });
     });
 
-    it('requests mic, records, transcribes, and populates the textarea', async () => {
-      const user = userEvent.setup();
+    afterEach(() => {
+      delete (window as any).SpeechRecognition;
+      delete (window as any).webkitSpeechRecognition;
+    });
 
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ text: 'two pounds of salmon and some kale' }),
+    function emitTranscript(instance: typeof recognizerInstances[number], transcript: string) {
+      instance.onresult?.({
+        results: [[{ transcript }]],
       });
+    }
 
+    it('starts a recognizer, transcribes, and populates the textarea on stop', async () => {
+      const user = userEvent.setup();
       render(<AIParseInput onItemsParsed={jest.fn()} />);
 
-      const micButton = screen.getByRole('button', { name: /Start voice input/i });
-      await user.click(micButton);
+      await user.click(screen.getByRole('button', { name: /Start voice input/i }));
 
-      await waitFor(() => expect(mockGetUserMedia).toHaveBeenCalled());
-      expect(recorderInstances).toHaveLength(1);
-      expect(recorderInstances[0].start).toHaveBeenCalled();
+      expect(recognizerInstances).toHaveLength(1);
+      const r = recognizerInstances[0];
+      expect(r.start).toHaveBeenCalled();
+      expect(r.continuous).toBe(true);
+      expect(r.interimResults).toBe(true);
 
-      // Sanity: button is now "Stop recording"
-      expect(screen.getByRole('button', { name: /Stop recording/i })).toBeInTheDocument();
-
-      await user.click(screen.getByRole('button', { name: /Stop recording/i }));
-
-      await waitFor(() =>
-        expect(mockFetch).toHaveBeenCalledWith(
-          '/api/inventory/transcribe',
-          expect.objectContaining({ method: 'POST' })
-        )
-      );
+      emitTranscript(r, 'two pounds of salmon and some kale');
 
       const textarea = screen.getByRole('textbox');
       await waitFor(() =>
         expect(textarea).toHaveValue('two pounds of salmon and some kale')
       );
-      expect(mockStop).toHaveBeenCalled(); // mic track was released
+
+      // Stop recording
+      await user.click(screen.getByRole('button', { name: /Stop recording/i }));
+      expect(r.stop).toHaveBeenCalled();
     });
 
-    it('appends transcript to existing typed text instead of overwriting', async () => {
+    it('appends the live transcript to existing typed text without overwriting', async () => {
       const user = userEvent.setup();
-
-      mockFetch.mockResolvedValueOnce({
-        ok: true,
-        json: async () => ({ text: 'and three cans of beans' }),
-      });
-
       render(<AIParseInput onItemsParsed={jest.fn()} />);
 
       const textarea = screen.getByRole('textbox');
       await user.type(textarea, 'salmon, kale');
 
       await user.click(screen.getByRole('button', { name: /Start voice input/i }));
-      await waitFor(() => expect(recorderInstances).toHaveLength(1));
-      await user.click(screen.getByRole('button', { name: /Stop recording/i }));
+      const r = recognizerInstances[0];
+
+      emitTranscript(r, 'and three cans of beans');
 
       await waitFor(() =>
         expect(textarea).toHaveValue('salmon, kale and three cans of beans')
       );
     });
 
-    it('surfaces permission errors without crashing', async () => {
+    it('shows an error when the recognizer emits onerror', async () => {
       const user = userEvent.setup();
-      mockGetUserMedia.mockRejectedValueOnce(new Error('NotAllowedError'));
-
       render(<AIParseInput onItemsParsed={jest.fn()} />);
 
       await user.click(screen.getByRole('button', { name: /Start voice input/i }));
+      const r = recognizerInstances[0];
+
+      r.onerror?.({ error: 'not-allowed' });
 
       await waitFor(() => {
-        expect(screen.getByText(/Microphone access denied/i)).toBeInTheDocument();
+        expect(screen.getByText(/Mic error: not-allowed/i)).toBeInTheDocument();
       });
     });
 
-    it('shows an error when transcription fails', async () => {
-      const user = userEvent.setup();
-      mockFetch.mockResolvedValueOnce({ ok: false });
+    it('hides the mic button when SpeechRecognition is unsupported', () => {
+      delete (window as any).SpeechRecognition;
+      delete (window as any).webkitSpeechRecognition;
 
       render(<AIParseInput onItemsParsed={jest.fn()} />);
 
-      await user.click(screen.getByRole('button', { name: /Start voice input/i }));
-      await waitFor(() => expect(recorderInstances).toHaveLength(1));
-      await user.click(screen.getByRole('button', { name: /Stop recording/i }));
-
-      await waitFor(() => {
-        expect(screen.getByText(/Failed to transcribe/i)).toBeInTheDocument();
-      });
+      expect(
+        screen.queryByRole('button', { name: /Start voice input/i })
+      ).not.toBeInTheDocument();
     });
   });
 });
