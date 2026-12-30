@@ -5,7 +5,6 @@ import type { InventoryItem, InventoryCategory, PerishabilityTier } from '@/shar
 import InventoryList, { type InventoryPatch } from '@/components/InventoryList';
 import AddItemForm from '@/components/AddItemForm';
 import AIParseInput from '@/components/AIParseInput';
-import { createClient } from '@/lib/supabase/client';
 import {
   fetchInventory,
   insertInventoryItem,
@@ -22,23 +21,11 @@ export default function InventoryPage() {
   const [loadError, setLoadError] = useState('');
   const [tab, setTab] = useState<Tab>('manual');
   const [pendingAIItems, setPendingAIItems] = useState<Partial<InventoryItem>[]>([]);
-  const [userId, setUserId] = useState<string | null>(null);
 
   useEffect(() => {
-    const supabase = createClient();
-
     async function load() {
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) {
-        setLoadError('You must be signed in to view your kitchen.');
-        setLoading(false);
-        return;
-      }
-
-      setUserId(user.id);
-
       try {
-        const fetched = await fetchInventory(supabase);
+        const fetched = await fetchInventory();
         setItems(fetched);
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Failed to load inventory.';
@@ -59,10 +46,8 @@ export default function InventoryPage() {
     perishability_tier: PerishabilityTier;
     expiration_date: string;
   }) {
-    if (!userId) return;
-    const supabase = createClient();
     try {
-      const saved = await insertInventoryItem(supabase, userId, {
+      const saved = await insertInventoryItem({
         ...input,
         unit: input.unit || undefined,
         expiration_date: input.expiration_date || undefined,
@@ -79,8 +64,6 @@ export default function InventoryPage() {
   }
 
   async function acceptAIItems() {
-    if (!userId) return;
-    const supabase = createClient();
     const payload = pendingAIItems.map((p) => ({
       name: p.name || 'Unknown item',
       quantity: p.quantity || '1',
@@ -92,7 +75,7 @@ export default function InventoryPage() {
     }));
 
     try {
-      const saved = await insertInventoryItemsBulk(supabase, userId, payload);
+      const saved = await insertInventoryItemsBulk(payload);
       setItems((prev) => [...saved, ...prev]);
       setPendingAIItems([]);
     } catch (err) {
@@ -104,9 +87,8 @@ export default function InventoryPage() {
     // Optimistic update
     setItems((prev) => prev.map((i) => (i.item_id === itemId ? { ...i, used } : i)));
 
-    const supabase = createClient();
     try {
-      await updateInventoryItem(supabase, itemId, { used });
+      await updateInventoryItem(itemId, { used });
     } catch (err) {
       console.error('Failed to update item, reverting:', err);
       setItems((prev) => prev.map((i) => (i.item_id === itemId ? { ...i, used: !used } : i)));
@@ -117,9 +99,8 @@ export default function InventoryPage() {
     const prev = items;
     setItems((cur) => cur.map((i) => (i.item_id === itemId ? { ...i, ...patch } as typeof i : i)));
 
-    const supabase = createClient();
     try {
-      await updateInventoryItem(supabase, itemId, patch);
+      await updateInventoryItem(itemId, patch);
     } catch (err) {
       console.error('Failed to edit item, reverting:', err);
       setItems(prev);
@@ -131,9 +112,8 @@ export default function InventoryPage() {
     const prev = items;
     setItems((cur) => cur.filter((i) => i.item_id !== itemId));
 
-    const supabase = createClient();
     try {
-      await deleteInventoryItem(supabase, itemId);
+      await deleteInventoryItem(itemId);
     } catch (err) {
       console.error('Failed to delete item, reverting:', err);
       setItems(prev);

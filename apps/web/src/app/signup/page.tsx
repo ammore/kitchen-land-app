@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { createClient } from '@/lib/supabase/client';
+import { authClient } from '@/lib/auth-client';
 
 export default function SignupPage() {
   const [email, setEmail] = useState('');
@@ -24,29 +24,18 @@ export default function SignupPage() {
       return;
     }
 
-    const supabase = createClient();
-    const { data, error } = await supabase.auth.signUp({
+    const { error } = await authClient.signUp.email({
       email,
       password,
-      options: {
-        data: { full_name: displayName },
-      },
+      name: displayName,
     });
 
     if (error) {
-      setError(error.message);
+      setError(error.message || 'Could not create account.');
       setLoading(false);
       return;
     }
 
-    if (data.user && !data.session) {
-      // Email confirmation required
-      setSuccessMessage('Check your email to confirm your account.');
-      setLoading(false);
-      return;
-    }
-
-    // Auto-signed-in (email confirmation disabled)
     window.location.href = '/inventory';
   }
 

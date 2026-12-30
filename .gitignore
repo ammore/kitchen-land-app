@@ -6,6 +6,7 @@ node_modules/
 # Environment variables — NEVER commit these
 .env
 .env.local
+.env.migration
 .env.development.local
 .env.test.local
 .env.production.local
@@ -42,3 +43,4 @@ supabase/.temp/
 # Test artifacts
 test-results/
 playwright-report/
+.neon

@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { createClient } from '@/lib/supabase/client';
 import { fetchActiveMealPlan, type SavedMealPlan } from '@/lib/meal-plan';
 import { fetchInventory } from '@/lib/inventory';
 import {
@@ -37,10 +36,9 @@ export default function ShoppingListPage() {
 
   async function loadEverything() {
     setError('');
-    const supabase = createClient();
 
     try {
-      const activePlan = await fetchActiveMealPlan(supabase);
+      const activePlan = await fetchActiveMealPlan();
       if (!activePlan) {
         setStage('no-plan');
         return;
@@ -49,8 +47,8 @@ export default function ShoppingListPage() {
       setPlan(activePlan);
 
       const [inventory, existingList] = await Promise.all([
-        fetchInventory(supabase),
-        fetchShoppingListForPlan(supabase, activePlan.plan_id),
+        fetchInventory(),
+        fetchShoppingListForPlan(activePlan.plan_id),
       ]);
 
       const freshlyComputed = computeShoppingList(activePlan, inventory);
@@ -60,16 +58,11 @@ export default function ShoppingListPage() {
         setSavedList(existingList);
       } else {
         // Auto-create on first visit so check state can persist
-        const { data: { user } } = await supabase.auth.getUser();
-        if (user) {
-          const created = await createShoppingListFromComputed(
-            supabase,
-            user.id,
-            activePlan.plan_id,
-            freshlyComputed
-          );
-          setSavedList(created);
-        }
+        const created = await createShoppingListFromComputed(
+          activePlan.plan_id,
+          freshlyComputed
+        );
+        setSavedList(created);
       }
 
       setStage('ready');
@@ -91,8 +84,7 @@ export default function ShoppingListPage() {
     setSavedList(next);
 
     try {
-      const supabase = createClient();
-      await toggleShoppingListItem(supabase, item.list_item_id, !item.checked);
+      await toggleShoppingListItem(item.list_item_id, !item.checked);
     } catch (err) {
       setSavedList(prev);
       setError(err instanceof Error ? err.message : 'Failed to update');
@@ -107,16 +99,10 @@ export default function ShoppingListPage() {
     setError('');
 
     try {
-      const supabase = createClient();
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) throw new Error('Not signed in');
-
-      await deleteShoppingList(supabase, savedList.list_id);
-      const inventory = await fetchInventory(supabase);
+      await deleteShoppingList(savedList.list_id);
+      const inventory = await fetchInventory();
       const fresh = computeShoppingList(plan, inventory);
       const created = await createShoppingListFromComputed(
-        supabase,
-        user.id,
         plan.plan_id,
         fresh
       );

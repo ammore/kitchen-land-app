@@ -12,10 +12,10 @@ jest.mock('next/navigation', () => ({
 }));
 
 const mockSignIn = jest.fn();
-jest.mock('@/lib/supabase/client', () => ({
-  createClient: () => ({
-    auth: { signInWithPassword: mockSignIn },
-  }),
+jest.mock('@/lib/auth-client', () => ({
+  authClient: {
+    signIn: { email: (...args: unknown[]) => mockSignIn(...args) },
+  },
 }));
 
 describe('LoginPage', () => {
@@ -33,7 +33,7 @@ describe('LoginPage', () => {
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
   });
 
-  it('calls signInWithPassword and redirects on success', async () => {
+  it('calls signIn.email and redirects on success', async () => {
     const user = userEvent.setup();
     mockSignIn.mockResolvedValueOnce({ error: null });
 

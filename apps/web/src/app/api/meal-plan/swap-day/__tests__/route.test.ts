@@ -1,9 +1,8 @@
-const createMock = jest.fn();
+const generateContentMock = jest.fn();
 
-jest.mock('@anthropic-ai/sdk', () => ({
-  __esModule: true,
-  default: jest.fn().mockImplementation(() => ({
-    messages: { create: createMock },
+jest.mock('@google/genai', () => ({
+  GoogleGenAI: jest.fn().mockImplementation(() => ({
+    models: { generateContent: generateContentMock },
   })),
 }));
 
@@ -33,9 +32,10 @@ function makeRequest(body: unknown) {
 }
 
 beforeEach(() => {
-  createMock.mockReset();
-  createMock.mockResolvedValue({
-    content: [{ type: 'text', text: JSON.stringify(sampleSuggestion) }],
+  process.env.GEMINI_API_KEY = 'test-key';
+  generateContentMock.mockReset();
+  generateContentMock.mockResolvedValue({
+    text: JSON.stringify(sampleSuggestion),
   });
 });
 
@@ -50,24 +50,20 @@ describe('POST /api/meal-plan/swap-day', () => {
     targetDay: 'Monday',
   };
 
-  it('returns the parsed suggestion and uses cached system prompt', async () => {
+  it('returns the parsed suggestion and passes system instruction to Gemini', async () => {
     const res = await POST(makeRequest(baseInput));
     const body = await res.json();
 
     expect(body).toEqual(sampleSuggestion);
-    expect(createMock).toHaveBeenCalledTimes(1);
-    const call = createMock.mock.calls[0][0];
-    expect(call.system[0]).toMatchObject({
-      type: 'text',
-      cache_control: { type: 'ephemeral' },
-    });
+    expect(generateContentMock).toHaveBeenCalledTimes(1);
+    const call = generateContentMock.mock.calls[0][0];
+    expect(call.config.responseMimeType).toBe('application/json');
+    expect(typeof call.config.systemInstruction).toBe('string');
   });
 
   it('strips markdown fences before parsing', async () => {
-    createMock.mockResolvedValueOnce({
-      content: [
-        { type: 'text', text: '```json\n' + JSON.stringify(sampleSuggestion) + '\n```' },
-      ],
+    generateContentMock.mockResolvedValueOnce({
+      text: '```json\n' + JSON.stringify(sampleSuggestion) + '\n```',
     });
 
     const res = await POST(makeRequest(baseInput));
@@ -76,8 +72,8 @@ describe('POST /api/meal-plan/swap-day', () => {
   });
 
   it('returns 500 when the AI returns invalid JSON', async () => {
-    createMock.mockResolvedValueOnce({
-      content: [{ type: 'text', text: 'not json at all' }],
+    generateContentMock.mockResolvedValueOnce({
+      text: 'not json at all',
     });
 
     const res = await POST(makeRequest(baseInput));
@@ -87,8 +83,8 @@ describe('POST /api/meal-plan/swap-day', () => {
   });
 
   it('returns 500 when the response is missing required fields', async () => {
-    createMock.mockResolvedValueOnce({
-      content: [{ type: 'text', text: JSON.stringify({ day: 'Monday' }) }],
+    generateContentMock.mockResolvedValueOnce({
+      text: JSON.stringify({ day: 'Monday' }),
     });
 
     const res = await POST(makeRequest(baseInput));

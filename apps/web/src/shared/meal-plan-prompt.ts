@@ -1,6 +1,6 @@
 import type { MealPlanGenerationInput, MealPlanAIResponse, SwapDayInput } from './types';
 
-export const MEAL_PLAN_MODEL = 'claude-haiku-4-5';
+export const MEAL_PLAN_MODEL = 'gemini-3.1-flash-lite';
 
 export const MEAL_PLAN_SYSTEM_PROMPT = `You are a meal planning assistant for Kitchen Land, a personal meal planning app. Your job is to generate a thoughtful 7-day dinner plan based on the user's current kitchen inventory, their personal recipe library, and any preferences they've shared for the week.
 

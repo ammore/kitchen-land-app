@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import type { Recipe } from '@/shared';
-import { createClient } from '@/lib/supabase/client';
 import { fetchRecipeById, getRecipeFileUrl, deleteRecipe } from '@/lib/recipes';
 import { fetchPlansUsingRecipe, type RecipeUsage } from '@/lib/meal-plan';
 import { formatInstructions } from '@/lib/format';
@@ -23,13 +22,11 @@ export default function RecipeDetailPage({ params }: Props) {
   const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
-    const supabase = createClient();
-
     async function load() {
       try {
         const [r, planUsages] = await Promise.all([
-          fetchRecipeById(supabase, params.id),
-          fetchPlansUsingRecipe(supabase, params.id),
+          fetchRecipeById(params.id),
+          fetchPlansUsingRecipe(params.id),
         ]);
 
         if (!r) {
@@ -40,7 +37,7 @@ export default function RecipeDetailPage({ params }: Props) {
         setUsages(planUsages);
 
         if (r.source_file_path) {
-          const url = await getRecipeFileUrl(supabase, r.source_file_path);
+          const url = await getRecipeFileUrl(r.source_file_path);
           setSourceUrl(url);
         }
       } catch (err) {
@@ -59,8 +56,7 @@ export default function RecipeDetailPage({ params }: Props) {
 
     setDeleting(true);
     try {
-      const supabase = createClient();
-      await deleteRecipe(supabase, recipe.recipe_id, recipe.source_file_path);
+      await deleteRecipe(recipe.recipe_id);
       router.push('/recipes');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete');

@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { createClient } from '@/lib/supabase/client';
 import { fetchInventory } from '@/lib/inventory';
 import { fetchRecipes } from '@/lib/recipes';
 import {
@@ -37,14 +36,12 @@ export default function MealPlanPage() {
   const [swapError, setSwapError] = useState('');
 
   useEffect(() => {
-    const supabase = createClient();
-
     async function load() {
       try {
         const [existingPlan, recipes, inventory] = await Promise.all([
-          fetchActiveMealPlan(supabase),
-          fetchRecipes(supabase),
-          fetchInventory(supabase),
+          fetchActiveMealPlan(),
+          fetchRecipes(),
+          fetchInventory(),
         ]);
 
         setRecipeCount(recipes.length);
@@ -69,13 +66,11 @@ export default function MealPlanPage() {
     setError('');
     setStage('generating');
 
-    const supabase = createClient();
-
     try {
       const [inventory, recipes, previousPlan] = await Promise.all([
-        fetchInventory(supabase),
-        fetchRecipes(supabase),
-        fetchMostRecentArchivedPlan(supabase),
+        fetchInventory(),
+        fetchRecipes(),
+        fetchMostRecentArchivedPlan(),
       ]);
 
       if (recipes.length === 0) {
@@ -122,11 +117,7 @@ export default function MealPlanPage() {
     setError('');
 
     try {
-      const supabase = createClient();
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) throw new Error('You must be signed in.');
-
-      const saved = await saveMealPlan(supabase, user.id, weekStart, preview);
+      const saved = await saveMealPlan(weekStart, preview);
       setPlan(saved);
       setPreview(null);
       setStage('saved');
@@ -142,8 +133,7 @@ export default function MealPlanPage() {
     if (!confirm('Delete this meal plan? You can always generate a new one.')) return;
 
     try {
-      const supabase = createClient();
-      await deleteMealPlan(supabase, plan.plan_id);
+      await deleteMealPlan(plan.plan_id);
       setPlan(null);
       setStage('empty');
     } catch (err) {
@@ -175,10 +165,9 @@ export default function MealPlanPage() {
     setSwapError('');
 
     try {
-      const supabase = createClient();
       const [inventory, recipes] = await Promise.all([
-        fetchInventory(supabase),
-        fetchRecipes(supabase),
+        fetchInventory(),
+        fetchRecipes(),
       ]);
 
       const input: SwapDayInput = {
@@ -221,12 +210,10 @@ export default function MealPlanPage() {
     const day = plan.days.find((d) => d.day_of_week === swappingDay);
     if (!day) return;
 
-    const supabase = createClient();
-
     try {
-      await replaceMealPlanDay(supabase, day.day_id, swapSuggestion);
+      await replaceMealPlanDay(day.day_id, swapSuggestion);
 
-      const refreshed = await fetchActiveMealPlan(supabase);
+      const refreshed = await fetchActiveMealPlan();
       if (refreshed) setPlan(refreshed);
 
       setSwappingDay(null);
@@ -256,8 +243,7 @@ export default function MealPlanPage() {
     setPlan(nextPlan);
 
     try {
-      const supabase = createClient();
-      await markDayCooked(supabase, dayId, recipeId ?? null, cooked);
+      await markDayCooked(dayId, recipeId ?? null, cooked);
     } catch (err) {
       console.error('Failed to toggle cooked, reverting:', err);
       setPlan(prev);

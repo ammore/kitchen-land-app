@@ -6,11 +6,10 @@ Kitchen Land helps you plan your week around what you already have — prioritiz
 
 ## Stack
 - **Web:** Next.js + Tailwind CSS
-- **Mobile:** Expo (React Native)
-- **Backend:** Supabase (Postgres + Auth + Storage)
-- **AI:** Anthropic Claude API (meal plan generation + inventory parsing)
-- **Audio:** OpenAI Whisper API (voice inventory input)
-- **Hosting:** Vercel (web) + EAS (mobile)
+- **Database:** PostgreSQL (Neon or self-hosted Postgres via `DATABASE_URL`)
+- **Auth:** Better Auth (email + password stored in Postgres)
+- **Storage:** AWS S3 (private bucket + presigned URLs for recipe source files)
+- **AI:** Google Gemini (`@google/genai`) for recipe parsing, inventory parsing, and meal plan generation
 
 ## Monorepo Structure
 ```
@@ -19,26 +18,22 @@ kitchen-land/
 │   ├── web/          # Next.js web app
 │   └── mobile/       # Expo mobile app
 ├── packages/
-│   └── shared/       # Shared types, utils, API clients
-└── supabase/
-    └── migrations/   # Database schema migrations
+│   └── shared/       # Shared types, utils, prompts
+├── db/
+│   └── schema.sql    # Plain PostgreSQL schema (Better Auth + app tables)
+└── scripts/
+    └── migrate-from-supabase.mjs
 ```
 
 ## Getting Started
 
-### Prerequisites
-- Node.js 18+
-- npm or yarn
-- Supabase account
-- Anthropic API key
-- OpenAI API key (for Whisper)
-
 ### Setup
-1. Clone the repo
-2. Copy `.env.example` to `.env.local` and fill in your keys
+1. Copy `apps/web/.env.local.example` to `apps/web/.env.local` and fill in your keys
+2. Apply schema to Postgres: `psql "$DATABASE_URL" -f db/schema.sql`
 3. Install dependencies: `npm install`
-4. Run web: `cd apps/web && npm run dev`
-5. Run mobile: `cd apps/mobile && npx expo start`
+4. Run web: `npm run dev:web`
+5. Run tests: `cd apps/web && npm test`
 
 ## Domain
-[kitchen.land](https://kitchen.land)
+- Marketing site: [kitchen.land](https://kitchen.land) (`kitchen-land-site`, hosted on AWS S3 + CloudFront)
+- Web app: `app.kitchen.land`

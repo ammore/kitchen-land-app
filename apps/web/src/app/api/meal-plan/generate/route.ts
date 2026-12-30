@@ -1,31 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
-import Anthropic from '@anthropic-ai/sdk';
 import { buildMealPlanUserPrompt, MEAL_PLAN_MODEL, MEAL_PLAN_SYSTEM_PROMPT } from '@/shared';
 import type { MealPlanGenerationInput, MealPlanAIResponse } from '@/shared';
+import { generateJsonWithGemini } from '@/lib/gemini';
 
 export async function POST(req: NextRequest) {
   try {
     const input: MealPlanGenerationInput = await req.json();
-
     const userPrompt = buildMealPlanUserPrompt(input);
 
-    const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
-
-    const message = await anthropic.messages.create({
-      model: MEAL_PLAN_MODEL,
-      max_tokens: 4096,
-      system: [
-        {
-          type: 'text',
-          text: MEAL_PLAN_SYSTEM_PROMPT,
-          cache_control: { type: 'ephemeral' },
-        },
-      ],
-      messages: [{ role: 'user', content: userPrompt }],
+    const cleanText = await generateJsonWithGemini({
+      model: process.env.GEMINI_MODEL || MEAL_PLAN_MODEL,
+      systemInstruction: MEAL_PLAN_SYSTEM_PROMPT,
+      contents: userPrompt,
+      maxOutputTokens: 4096,
     });
-
-    const rawText = message.content[0].type === 'text' ? message.content[0].text : '';
-    const cleanText = rawText.replace(/```json|```/g, '').trim();
 
     let mealPlan: MealPlanAIResponse;
     try {

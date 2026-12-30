@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import type { Recipe } from '@/shared';
-import { createClient } from '@/lib/supabase/client';
 import { fetchRecipes } from '@/lib/recipes';
 import { collectTags, filterRecipes } from '@/lib/recipe-filter';
 
@@ -21,8 +20,7 @@ export default function RecipesPage() {
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
 
   useEffect(() => {
-    const supabase = createClient();
-    fetchRecipes(supabase)
+    fetchRecipes()
       .then(setRecipes)
       .catch((err) => setError(err.message || 'Failed to load recipes'))
       .finally(() => setLoading(false));

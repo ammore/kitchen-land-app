@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import Anthropic from '@anthropic-ai/sdk';
+import { generateJsonWithGemini } from '@/lib/gemini';
 
 const INVENTORY_PARSE_SYSTEM_PROMPT = `You are a kitchen inventory parser. The user will give you raw text (from a voice transcription, a CSA email, or a typed list) describing food items they have in their kitchen. 
 
@@ -26,19 +26,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Text input required' }, { status: 400 });
     }
 
-    const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
-
-    const message = await anthropic.messages.create({
-      model: 'claude-sonnet-4-20250514',
-      max_tokens: 1000,
-      system: INVENTORY_PARSE_SYSTEM_PROMPT,
-      messages: [{ role: 'user', content: text }],
+    const cleanText = await generateJsonWithGemini({
+      systemInstruction: INVENTORY_PARSE_SYSTEM_PROMPT,
+      contents: text,
+      maxOutputTokens: 1500,
     });
 
-    const rawText = message.content[0].type === 'text' ? message.content[0].text : '[]';
-    const cleanText = rawText.replace(/```json|```/g, '').trim();
-    const items = JSON.parse(cleanText);
-
+    const items = JSON.parse(cleanText || '[]');
     return NextResponse.json({ items });
   } catch (error) {
     console.error('Inventory parse error:', error);

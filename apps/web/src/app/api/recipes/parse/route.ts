@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import Anthropic from '@anthropic-ai/sdk';
+import type { ContentListUnion } from '@google/genai';
+import { generateJsonWithGemini } from '@/lib/gemini';
 
 const RECIPE_PARSE_SYSTEM_PROMPT = `You extract structured recipe data from whatever the user gives you — photos of cookbook pages, screenshots, PDFs, typed text, HTML from recipe websites. Return a JSON object with this exact shape:
 
@@ -26,16 +27,13 @@ Rules:
 const MAX_HTML_CHARS = 50000;
 
 function stripHtmlNoise(html: string): string {
-  // Remove <script>, <style>, and <noscript> wholesale
   let cleaned = html
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
     .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
     .replace(/<noscript\b[^>]*>[\s\S]*?<\/noscript>/gi, '');
 
-  // Collapse whitespace
   cleaned = cleaned.replace(/\s+/g, ' ').trim();
 
-  // Cap length so we stay within token limits
   if (cleaned.length > MAX_HTML_CHARS) {
     cleaned = cleaned.slice(0, MAX_HTML_CHARS);
   }
@@ -64,9 +62,8 @@ async function fetchRecipePage(url: string): Promise<string> {
 export async function POST(req: NextRequest) {
   try {
     const contentType = req.headers.get('content-type') || '';
-    const anthropic = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });
 
-    let userContent: Anthropic.Messages.MessageParam['content'];
+    let contents: ContentListUnion;
     let sourceUrl: string | undefined;
 
     if (contentType.includes('application/json')) {
@@ -78,19 +75,16 @@ export async function POST(req: NextRequest) {
         }
         sourceUrl = body.url;
         const pageText = await fetchRecipePage(body.url);
-        userContent = [
-          { type: 'text', text: `Source URL: ${body.url}\n\nHTML content:\n${pageText}` },
-        ];
+        contents = `Source URL: ${body.url}\n\nHTML content:\n${pageText}`;
       } else if (body.text) {
         if (typeof body.text !== 'string') {
           return NextResponse.json({ error: 'Text input required' }, { status: 400 });
         }
-        userContent = [{ type: 'text', text: body.text }];
+        contents = body.text;
       } else {
         return NextResponse.json({ error: 'Provide either "url" or "text".' }, { status: 400 });
       }
     } else {
-      // File upload (image or PDF)
       const formData = await req.formData();
       const file = formData.get('file') as File | null;
       if (!file) {
@@ -101,29 +95,15 @@ export async function POST(req: NextRequest) {
       const base64 = Buffer.from(arrayBuffer).toString('base64');
       const mimeType = file.type || 'application/octet-stream';
 
-      if (mimeType.startsWith('image/')) {
-        userContent = [
+      if (mimeType.startsWith('image/') || mimeType === 'application/pdf') {
+        contents = [
           {
-            type: 'image',
-            source: {
-              type: 'base64',
-              media_type: mimeType as 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp',
+            inlineData: {
+              mimeType,
               data: base64,
             },
           },
-          { type: 'text', text: 'Extract the recipe from this image as JSON per the system prompt.' },
-        ];
-      } else if (mimeType === 'application/pdf') {
-        userContent = [
-          {
-            type: 'document',
-            source: {
-              type: 'base64',
-              media_type: 'application/pdf',
-              data: base64,
-            },
-          },
-          { type: 'text', text: 'Extract the recipe from this document as JSON per the system prompt.' },
+          { text: 'Extract the recipe from this file as JSON per the system prompt.' },
         ];
       } else if (
         mimeType === 'text/html' ||
@@ -133,9 +113,7 @@ export async function POST(req: NextRequest) {
       ) {
         const html = Buffer.from(arrayBuffer).toString('utf-8');
         const pageText = stripHtmlNoise(html);
-        userContent = [
-          { type: 'text', text: `HTML content from ${file.name}:\n\n${pageText}` },
-        ];
+        contents = `HTML content from ${file.name}:\n\n${pageText}`;
       } else {
         return NextResponse.json(
           { error: `Unsupported file type: ${mimeType}. Use images, PDFs, HTML, or plain text.` },
@@ -144,17 +122,31 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const message = await anthropic.messages.create({
-      model: 'claude-sonnet-4-20250514',
-      max_tokens: 2048,
-      system: RECIPE_PARSE_SYSTEM_PROMPT,
-      messages: [{ role: 'user', content: userContent }],
+    const cleanText = await generateJsonWithGemini({
+      systemInstruction: RECIPE_PARSE_SYSTEM_PROMPT,
+      contents,
+      maxOutputTokens: 2500,
     });
 
-    const rawText = message.content[0].type === 'text' ? message.content[0].text : '{}';
-    const cleanText = rawText.replace(/```json|```/g, '').trim();
-    const recipe = JSON.parse(cleanText);
-
+    const rawRecipe = JSON.parse(cleanText || '{}');
+    const recipe = {
+      title: typeof rawRecipe.title === 'string' ? rawRecipe.title : '',
+      description: typeof rawRecipe.description === 'string' ? rawRecipe.description : null,
+      ingredients: Array.isArray(rawRecipe.ingredients)
+        ? rawRecipe.ingredients.map((i: Record<string, unknown>) => ({
+            name: i?.name != null ? String(i.name) : '',
+            quantity: i?.quantity != null ? String(i.quantity) : '',
+            unit: i?.unit != null ? String(i.unit) : null,
+          }))
+        : [],
+      instructions: typeof rawRecipe.instructions === 'string' ? rawRecipe.instructions : '',
+      prep_complexity: ['Easy', 'Medium', 'Involved'].includes(rawRecipe.prep_complexity)
+        ? rawRecipe.prep_complexity
+        : 'Medium',
+      prep_time_minutes:
+        typeof rawRecipe.prep_time_minutes === 'number' ? rawRecipe.prep_time_minutes : null,
+      tags: Array.isArray(rawRecipe.tags) ? rawRecipe.tags.map(String) : [],
+    };
     return NextResponse.json({ recipe, source_url: sourceUrl });
   } catch (error) {
     console.error('Recipe parse error:', error);

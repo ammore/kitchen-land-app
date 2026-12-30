@@ -6,83 +6,50 @@ import {
   deleteInventoryItem,
 } from '../inventory';
 
-function makeMockSupabase(handlers: Record<string, any> = {}) {
-  const chain: any = {
-    select: jest.fn().mockReturnThis(),
-    insert: jest.fn().mockReturnThis(),
-    update: jest.fn().mockReturnThis(),
-    delete: jest.fn().mockReturnThis(),
-    eq: jest.fn().mockReturnThis(),
-    order: jest.fn().mockReturnThis(),
-    single: jest.fn(),
-    ...handlers,
-  };
+const mockFetch = jest.fn();
+global.fetch = mockFetch as unknown as typeof fetch;
 
-  const from = jest.fn().mockReturnValue(chain);
-  return { from, chain };
+function jsonResponse(body: unknown, ok = true, status = 200) {
+  return {
+    ok,
+    status,
+    json: async () => body,
+  };
 }
+
+beforeEach(() => {
+  mockFetch.mockReset();
+});
 
 describe('inventory lib', () => {
   describe('fetchInventory', () => {
-    it('returns items sorted by added_at desc', async () => {
+    it('returns items from /api/inventory', async () => {
       const items = [{ item_id: '1', name: 'Kale' }];
-      const { from, chain } = makeMockSupabase({
-        order: jest.fn().mockResolvedValue({ data: items, error: null }),
-      });
+      mockFetch.mockResolvedValueOnce(jsonResponse({ items }));
 
-      const result = await fetchInventory({ from } as any);
+      const result = await fetchInventory();
 
-      expect(from).toHaveBeenCalledWith('inventory_items');
-      expect(chain.select).toHaveBeenCalledWith('*');
-      expect(chain.order).toHaveBeenCalledWith('added_at', { ascending: false });
+      expect(mockFetch).toHaveBeenCalledWith('/api/inventory', { cache: 'no-store' });
       expect(result).toEqual(items);
     });
 
-    it('returns empty array when data is null', async () => {
-      const { from } = makeMockSupabase({
-        order: jest.fn().mockResolvedValue({ data: null, error: null }),
-      });
-
-      const result = await fetchInventory({ from } as any);
-      expect(result).toEqual([]);
+    it('returns empty array when items missing', async () => {
+      mockFetch.mockResolvedValueOnce(jsonResponse({}));
+      expect(await fetchInventory()).toEqual([]);
     });
 
-    it('throws on error', async () => {
-      const { from } = makeMockSupabase({
-        order: jest.fn().mockResolvedValue({ data: null, error: new Error('boom') }),
-      });
-
-      await expect(fetchInventory({ from } as any)).rejects.toThrow('boom');
+    it('throws on error response', async () => {
+      mockFetch.mockResolvedValueOnce(jsonResponse({ error: 'boom' }, false, 500));
+      await expect(fetchInventory()).rejects.toThrow('boom');
     });
   });
 
   describe('insertInventoryItem', () => {
-    it('inserts and returns the created row', async () => {
+    it('POSTs and returns the created row', async () => {
       const created = { item_id: 'abc', name: 'Kale' };
-      const { from, chain } = makeMockSupabase({
-        single: jest.fn().mockResolvedValue({ data: created, error: null }),
-      });
+      mockFetch.mockResolvedValueOnce(jsonResponse({ item: created }, true, 201));
 
-      const result = await insertInventoryItem({ from } as any, 'user-1', {
-        name: 'Kale',
-        quantity: '1',
-        category: 'Produce',
-        perishability_tier: 'use_this_week',
-      });
-
-      expect(from).toHaveBeenCalledWith('inventory_items');
-      expect(chain.insert).toHaveBeenCalledWith(
-        expect.objectContaining({ user_id: 'user-1', name: 'Kale', source: 'manual' })
-      );
-      expect(result).toEqual(created);
-    });
-
-    it('converts empty-string unit/expiration to null', async () => {
-      const { from, chain } = makeMockSupabase({
-        single: jest.fn().mockResolvedValue({ data: {}, error: null }),
-      });
-
-      await insertInventoryItem({ from } as any, 'user-1', {
+      const result = await insertInventoryItem({
         name: 'Kale',
         quantity: '1',
         unit: '',
@@ -91,63 +58,60 @@ describe('inventory lib', () => {
         expiration_date: '',
       });
 
-      const payload = chain.insert.mock.calls[0][0];
+      const [url, init] = mockFetch.mock.calls[0];
+      expect(url).toBe('/api/inventory');
+      expect(init.method).toBe('POST');
+      const payload = JSON.parse(init.body);
+      expect(payload.source).toBe('manual');
       expect(payload.unit).toBeNull();
       expect(payload.expiration_date).toBeNull();
+      expect(result).toEqual(created);
     });
   });
 
   describe('insertInventoryItemsBulk', () => {
-    it('inserts an array of rows with default text source', async () => {
-      const { from, chain } = makeMockSupabase({
-        select: jest.fn().mockResolvedValue({ data: [{ item_id: '1' }, { item_id: '2' }], error: null }),
-      });
+    it('POSTs bulk items with default text source', async () => {
+      mockFetch.mockResolvedValueOnce(
+        jsonResponse({ items: [{ item_id: '1' }, { item_id: '2' }] }, true, 201)
+      );
 
-      const result = await insertInventoryItemsBulk({ from } as any, 'user-1', [
+      const result = await insertInventoryItemsBulk([
         { name: 'Kale', quantity: '1', category: 'Produce', perishability_tier: 'use_this_week' },
         { name: 'Chicken', quantity: '2', category: 'Protein', perishability_tier: 'use_within_two_weeks' },
       ]);
 
-      const payload = chain.insert.mock.calls[0][0];
-      expect(payload).toHaveLength(2);
-      expect(payload[0].source).toBe('text');
+      const payload = JSON.parse(mockFetch.mock.calls[0][1].body);
+      expect(payload.items).toHaveLength(2);
+      expect(payload.items[0].source).toBe('text');
       expect(result).toHaveLength(2);
     });
   });
 
   describe('updateInventoryItem', () => {
-    it('updates the item by id', async () => {
-      const { from, chain } = makeMockSupabase({
-        eq: jest.fn().mockResolvedValue({ error: null }),
-      });
+    it('PATCHes the item by id', async () => {
+      mockFetch.mockResolvedValueOnce(jsonResponse({ ok: true }));
 
-      await updateInventoryItem({ from } as any, 'item-123', { used: true });
+      await updateInventoryItem('item-123', { used: true, unit: '' });
 
-      expect(chain.update).toHaveBeenCalledWith({ used: true });
-      expect(chain.eq).toHaveBeenCalledWith('item_id', 'item-123');
+      const [url, init] = mockFetch.mock.calls[0];
+      expect(url).toBe('/api/inventory/item-123');
+      expect(init.method).toBe('PATCH');
+      expect(JSON.parse(init.body)).toEqual({ used: true, unit: null });
     });
 
     it('throws on error', async () => {
-      const { from } = makeMockSupabase({
-        eq: jest.fn().mockResolvedValue({ error: new Error('no permission') }),
-      });
-
-      await expect(updateInventoryItem({ from } as any, 'item-123', { used: true })).rejects.toThrow(
-        'no permission'
-      );
+      mockFetch.mockResolvedValueOnce(jsonResponse({ error: 'no permission' }, false, 403));
+      await expect(updateInventoryItem('item-123', { used: true })).rejects.toThrow('no permission');
     });
   });
 
   describe('deleteInventoryItem', () => {
-    it('deletes the item by id', async () => {
-      const { from, chain } = makeMockSupabase({
-        eq: jest.fn().mockResolvedValue({ error: null }),
-      });
+    it('DELETEs the item by id', async () => {
+      mockFetch.mockResolvedValueOnce(jsonResponse({ ok: true }));
 
-      await deleteInventoryItem({ from } as any, 'item-123');
+      await deleteInventoryItem('item-123');
 
-      expect(chain.delete).toHaveBeenCalled();
-      expect(chain.eq).toHaveBeenCalledWith('item_id', 'item-123');
+      expect(mockFetch).toHaveBeenCalledWith('/api/inventory/item-123', { method: 'DELETE' });
     });
   });
 });

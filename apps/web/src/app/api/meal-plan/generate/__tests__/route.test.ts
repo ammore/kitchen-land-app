@@ -1,13 +1,10 @@
-const createMock = jest.fn();
+const generateContentMock = jest.fn();
 
-jest.mock('@anthropic-ai/sdk', () => {
-  return {
-    __esModule: true,
-    default: jest.fn().mockImplementation(() => ({
-      messages: { create: createMock },
-    })),
-  };
-});
+jest.mock('@google/genai', () => ({
+  GoogleGenAI: jest.fn().mockImplementation(() => ({
+    models: { generateContent: generateContentMock },
+  })),
+}));
 
 jest.mock('next/server', () => ({
   NextResponse: {
@@ -39,14 +36,15 @@ function makeRequest(body: unknown) {
 }
 
 beforeEach(() => {
-  createMock.mockReset();
-  createMock.mockResolvedValue({
-    content: [{ type: 'text', text: JSON.stringify(sampleAIResponse) }],
+  process.env.GEMINI_API_KEY = 'test-key';
+  generateContentMock.mockReset();
+  generateContentMock.mockResolvedValue({
+    text: JSON.stringify(sampleAIResponse),
   });
 });
 
 describe('POST /api/meal-plan/generate', () => {
-  it('sends the system prompt with cache_control: ephemeral', async () => {
+  it('sends the system instruction and requests JSON output from Gemini', async () => {
     const req = makeRequest({
       inventory: [],
       recipeLibrary: [],
@@ -55,24 +53,21 @@ describe('POST /api/meal-plan/generate', () => {
 
     await POST(req);
 
-    expect(createMock).toHaveBeenCalledTimes(1);
-    const call = createMock.mock.calls[0][0];
-    expect(Array.isArray(call.system)).toBe(true);
-    expect(call.system[0]).toMatchObject({
-      type: 'text',
-      cache_control: { type: 'ephemeral' },
-    });
-    expect(typeof call.system[0].text).toBe('string');
-    expect(call.system[0].text.length).toBeGreaterThan(0);
+    expect(generateContentMock).toHaveBeenCalledTimes(1);
+    const call = generateContentMock.mock.calls[0][0];
+    expect(call.config.responseMimeType).toBe('application/json');
+    expect(typeof call.config.systemInstruction).toBe('string');
+    expect(call.config.systemInstruction.length).toBeGreaterThan(0);
   });
 
-  it('uses the shared MEAL_PLAN_MODEL constant', async () => {
+  it('uses the shared MEAL_PLAN_MODEL constant by default', async () => {
+    delete process.env.GEMINI_MODEL;
     const { MEAL_PLAN_MODEL } = await import('@/shared');
 
     await POST(
       makeRequest({ inventory: [], recipeLibrary: [], weekStartDate: '2026-05-25' })
     );
 
-    expect(createMock.mock.calls[0][0].model).toBe(MEAL_PLAN_MODEL);
+    expect(generateContentMock.mock.calls[0][0].model).toBe(MEAL_PLAN_MODEL);
   });
 });

@@ -1,4 +1,3 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
 import type { InventoryItem, InventoryCategory, PerishabilityTier } from '@/shared';
 
 export interface NewInventoryItem {
@@ -12,66 +11,57 @@ export interface NewInventoryItem {
   notes?: string;
 }
 
-export async function fetchInventory(supabase: SupabaseClient): Promise<InventoryItem[]> {
-  const { data, error } = await supabase
-    .from('inventory_items')
-    .select('*')
-    .order('added_at', { ascending: false });
-
-  if (error) throw error;
-  return (data ?? []) as InventoryItem[];
+async function parseJson<T>(res: Response, fallbackMsg: string): Promise<T> {
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({ error: fallbackMsg }));
+    throw new Error(body.error || fallbackMsg);
+  }
+  return res.json();
 }
 
-export async function insertInventoryItem(
-  supabase: SupabaseClient,
-  userId: string,
-  item: NewInventoryItem
-): Promise<InventoryItem> {
-  const { data, error } = await supabase
-    .from('inventory_items')
-    .insert({
-      user_id: userId,
-      name: item.name,
-      quantity: item.quantity,
+export async function fetchInventory(): Promise<InventoryItem[]> {
+  const res = await fetch('/api/inventory', { cache: 'no-store' });
+  const data = await parseJson<{ items: InventoryItem[] }>(res, 'Failed to load inventory');
+  return data.items ?? [];
+}
+
+export async function insertInventoryItem(item: NewInventoryItem): Promise<InventoryItem> {
+  const res = await fetch('/api/inventory', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      ...item,
       unit: item.unit || null,
-      category: item.category,
-      perishability_tier: item.perishability_tier,
       expiration_date: item.expiration_date || null,
       source: item.source ?? 'manual',
       notes: item.notes || null,
-    })
-    .select()
-    .single();
-
-  if (error) throw error;
-  return data as InventoryItem;
+    }),
+  });
+  const data = await parseJson<{ item: InventoryItem }>(res, 'Failed to add item');
+  return data.item;
 }
 
 export async function insertInventoryItemsBulk(
-  supabase: SupabaseClient,
-  userId: string,
   items: NewInventoryItem[]
 ): Promise<InventoryItem[]> {
-  const rows = items.map((item) => ({
-    user_id: userId,
-    name: item.name,
-    quantity: item.quantity,
+  const payload = items.map((item) => ({
+    ...item,
     unit: item.unit || null,
-    category: item.category,
-    perishability_tier: item.perishability_tier,
     expiration_date: item.expiration_date || null,
     source: item.source ?? 'text',
     notes: item.notes || null,
   }));
 
-  const { data, error } = await supabase.from('inventory_items').insert(rows).select();
-
-  if (error) throw error;
-  return (data ?? []) as InventoryItem[];
+  const res = await fetch('/api/inventory', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ items: payload }),
+  });
+  const data = await parseJson<{ items: InventoryItem[] }>(res, 'Failed to add items');
+  return data.items ?? [];
 }
 
 export async function updateInventoryItem(
-  supabase: SupabaseClient,
   itemId: string,
   patch: Partial<
     Pick<
@@ -80,20 +70,22 @@ export async function updateInventoryItem(
     >
   >
 ): Promise<void> {
-  // Convert empty strings to null for optional fields so Postgres doesn't reject them
   const clean: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(patch)) {
     clean[k] = v === '' ? null : v;
   }
 
-  const { error } = await supabase.from('inventory_items').update(clean).eq('item_id', itemId);
-  if (error) throw error;
+  const res = await fetch(`/api/inventory/${encodeURIComponent(itemId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(clean),
+  });
+  await parseJson(res, 'Failed to update item');
 }
 
-export async function deleteInventoryItem(
-  supabase: SupabaseClient,
-  itemId: string
-): Promise<void> {
-  const { error } = await supabase.from('inventory_items').delete().eq('item_id', itemId);
-  if (error) throw error;
+export async function deleteInventoryItem(itemId: string): Promise<void> {
+  const res = await fetch(`/api/inventory/${encodeURIComponent(itemId)}`, {
+    method: 'DELETE',
+  });
+  await parseJson(res, 'Failed to delete item');
 }

@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import type { Recipe } from '@/shared';
-import { createClient } from '@/lib/supabase/client';
 import { fetchRecipeById, updateRecipe } from '@/lib/recipes';
 import RecipeEditForm, { type EditableRecipe } from '@/components/RecipeEditForm';
 
@@ -20,8 +19,7 @@ export default function EditRecipePage({ params }: Props) {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    const supabase = createClient();
-    fetchRecipeById(supabase, params.id)
+    fetchRecipeById(params.id)
       .then((r) => {
         if (!r) setError('Recipe not found.');
         else setRecipe(r);
@@ -35,8 +33,7 @@ export default function EditRecipePage({ params }: Props) {
     setError('');
 
     try {
-      const supabase = createClient();
-      await updateRecipe(supabase, params.id, edited);
+      await updateRecipe(params.id, edited);
       router.push(`/recipes/${params.id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save');

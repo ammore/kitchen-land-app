@@ -18,14 +18,20 @@ interface Props {
 }
 
 export default function RecipeEditForm({ initial, onSave, onCancel, saving }: Props) {
-  const [title, setTitle] = useState(initial.title);
+  const [title, setTitle] = useState(initial.title || '');
   const [description, setDescription] = useState(initial.description || '');
-  const [instructions, setInstructions] = useState(initial.instructions);
-  const [complexity, setComplexity] = useState<PrepComplexity>(initial.prep_complexity);
+  const [instructions, setInstructions] = useState(initial.instructions || '');
+  const [complexity, setComplexity] = useState<PrepComplexity>(initial.prep_complexity || 'Easy');
   const [prepTime, setPrepTime] = useState(initial.prep_time_minutes?.toString() || '');
   const [tagsStr, setTagsStr] = useState((initial.tags || []).join(', '));
   const [sourceUrl, setSourceUrl] = useState(initial.source_url || '');
-  const [ingredients, setIngredients] = useState(initial.ingredients);
+  const [ingredients, setIngredients] = useState(
+    (initial.ingredients || []).map((ing) => ({
+      name: ing.name ?? '',
+      quantity: ing.quantity ?? '',
+      unit: ing.unit ?? '',
+    }))
+  );
 
   function updateIngredient(index: number, field: 'name' | 'quantity' | 'unit', value: string) {
     setIngredients((prev) => {
@@ -54,10 +60,10 @@ export default function RecipeEditForm({ initial, onSave, onCancel, saving }: Pr
       title: title.trim(),
       description: description.trim() || null,
       ingredients: ingredients
-        .filter((i) => i.name.trim())
+        .filter((i) => (i.name ?? '').trim())
         .map((i) => ({
-          name: i.name.trim(),
-          quantity: i.quantity.trim() || '1',
+          name: (i.name ?? '').trim(),
+          quantity: (i.quantity ?? '').trim() || '1',
           unit: i.unit?.trim() || undefined,
         })),
       instructions: instructions.trim(),
@@ -133,14 +139,14 @@ export default function RecipeEditForm({ initial, onSave, onCancel, saving }: Pr
               <input
                 type="text"
                 placeholder="Name"
-                value={ing.name}
+                value={ing.name ?? ''}
                 onChange={(e) => updateIngredient(i, 'name', e.target.value)}
                 className="flex-1 rounded-lg border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sage-400"
               />
               <input
                 type="text"
                 placeholder="Qty"
-                value={ing.quantity}
+                value={ing.quantity ?? ''}
                 onChange={(e) => updateIngredient(i, 'quantity', e.target.value)}
                 className="w-20 rounded-lg border border-gray-200 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sage-400"
               />

@@ -1,10 +1,11 @@
 import Link from 'next/link';
-import { createClient } from '@/lib/supabase/server';
+import { redirect } from 'next/navigation';
+import { getServerUser } from '@/lib/server-auth';
 import SignOutButton from '@/components/SignOutButton';
 
 export default async function InventoryLayout({ children }: { children: React.ReactNode }) {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
+  const user = await getServerUser();
+  if (!user) redirect('/login?redirectTo=/inventory');
 
   return (
     <>

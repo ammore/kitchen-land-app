@@ -3,7 +3,6 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { createClient } from '@/lib/supabase/client';
 import { createRecipe, uploadRecipeFile, type ParsedRecipe } from '@/lib/recipes';
 import RecipeEditForm from '@/components/RecipeEditForm';
 
@@ -106,22 +105,18 @@ export default function NewRecipePage() {
     setError('');
 
     try {
-      const supabase = createClient();
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) throw new Error('You must be signed in to save recipes.');
-
       let filePath: string | undefined;
       let fileType: string | undefined;
       let fileName: string | undefined;
 
       if (pendingFile) {
-        const uploaded = await uploadRecipeFile(supabase, user.id, pendingFile);
+        const uploaded = await uploadRecipeFile(pendingFile);
         filePath = uploaded.path;
         fileType = uploaded.type;
         fileName = uploaded.name;
       }
 
-      const recipe = await createRecipe(supabase, user.id, {
+      const recipe = await createRecipe({
         ...edited,
         source_file_path: filePath,
         source_file_type: fileType,

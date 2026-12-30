@@ -1,7 +1,4 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Recipe, RecipeIngredient, PrepComplexity } from '@/shared';
-
-const BUCKET = 'recipe-files';
 
 export interface ParsedRecipe {
   title: string;
@@ -21,59 +18,63 @@ export interface NewRecipeInput extends ParsedRecipe {
   source_notes?: string;
 }
 
-function slugifyFilename(name: string): string {
-  const lastDot = name.lastIndexOf('.');
-  const ext = lastDot >= 0 ? name.slice(lastDot) : '';
-  const base = (lastDot >= 0 ? name.slice(0, lastDot) : name)
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 50);
-  return `${base || 'file'}${ext}`;
+async function parseJson<T>(res: Response, fallbackMsg: string): Promise<T> {
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({ error: fallbackMsg }));
+    throw new Error(body.error || fallbackMsg);
+  }
+  return res.json();
 }
 
 export async function uploadRecipeFile(
-  supabase: SupabaseClient,
-  userId: string,
   file: File
 ): Promise<{ path: string; type: string; name: string }> {
-  const uniqueName = `${Date.now()}-${slugifyFilename(file.name)}`;
-  const path = `${userId}/${uniqueName}`;
+  const signRes = await fetch('/api/recipes/files', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      filename: file.name,
+      contentType: file.type || 'application/octet-stream',
+    }),
+  });
+  const { path, uploadUrl } = await parseJson<{ path: string; uploadUrl: string }>(
+    signRes,
+    'Failed to prepare upload'
+  );
 
-  const { error } = await supabase.storage.from(BUCKET).upload(path, file, {
-    contentType: file.type,
-    upsert: false,
+  const putRes = await fetch(uploadUrl, {
+    method: 'PUT',
+    headers: { 'Content-Type': file.type || 'application/octet-stream' },
+    body: file,
   });
 
-  if (error) throw error;
+  if (!putRes.ok) {
+    throw new Error('Failed to upload file to storage');
+  }
 
   return { path, type: file.type, name: file.name };
 }
 
 export async function getRecipeFileUrl(
-  supabase: SupabaseClient,
   path: string,
   expiresInSeconds = 60 * 60
 ): Promise<string> {
-  const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(path, expiresInSeconds);
-  if (error) throw error;
-  return data.signedUrl;
+  const params = new URLSearchParams({
+    path,
+    expiresIn: String(expiresInSeconds),
+  });
+  const res = await fetch(`/api/recipes/files?${params.toString()}`, { cache: 'no-store' });
+  const data = await parseJson<{ url: string }>(res, 'Failed to get file URL');
+  return data.url;
 }
 
-export async function createRecipe(
-  supabase: SupabaseClient,
-  userId: string,
-  input: NewRecipeInput
-): Promise<Recipe> {
-  const { data, error } = await supabase
-    .from('recipes')
-    .insert({
-      user_id: userId,
-      title: input.title,
+export async function createRecipe(input: NewRecipeInput): Promise<Recipe> {
+  const res = await fetch('/api/recipes', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      ...input,
       description: input.description || null,
-      ingredients: input.ingredients,
-      instructions: input.instructions,
-      prep_complexity: input.prep_complexity,
       prep_time_minutes: input.prep_time_minutes ?? null,
       tags: input.tags ?? [],
       source_notes: input.source_notes || null,
@@ -81,40 +82,25 @@ export async function createRecipe(
       source_file_type: input.source_file_type || null,
       source_file_name: input.source_file_name || null,
       source_url: input.source_url || null,
-    })
-    .select()
-    .single();
-
-  if (error) throw error;
-  return data as Recipe;
+    }),
+  });
+  const data = await parseJson<{ recipe: Recipe }>(res, 'Failed to save recipe');
+  return data.recipe;
 }
 
-export async function fetchRecipes(supabase: SupabaseClient): Promise<Recipe[]> {
-  const { data, error } = await supabase
-    .from('recipes')
-    .select('*')
-    .order('created_at', { ascending: false });
-
-  if (error) throw error;
-  return (data ?? []) as Recipe[];
+export async function fetchRecipes(): Promise<Recipe[]> {
+  const res = await fetch('/api/recipes', { cache: 'no-store' });
+  const data = await parseJson<{ recipes: Recipe[] }>(res, 'Failed to load recipes');
+  return data.recipes ?? [];
 }
 
-export async function fetchRecipeById(
-  supabase: SupabaseClient,
-  recipeId: string
-): Promise<Recipe | null> {
-  const { data, error } = await supabase
-    .from('recipes')
-    .select('*')
-    .eq('recipe_id', recipeId)
-    .maybeSingle();
-
-  if (error) throw error;
-  return (data as Recipe | null) ?? null;
+export async function fetchRecipeById(recipeId: string): Promise<Recipe | null> {
+  const res = await fetch(`/api/recipes/${encodeURIComponent(recipeId)}`, { cache: 'no-store' });
+  const data = await parseJson<{ recipe: Recipe | null }>(res, 'Failed to load recipe');
+  return data.recipe ?? null;
 }
 
 export async function updateRecipe(
-  supabase: SupabaseClient,
   recipeId: string,
   patch: Partial<NewRecipeInput>
 ): Promise<Recipe> {
@@ -129,26 +115,18 @@ export async function updateRecipe(
   if (patch.source_url !== undefined) row.source_url = patch.source_url || null;
   if (patch.source_notes !== undefined) row.source_notes = patch.source_notes || null;
 
-  const { data, error } = await supabase
-    .from('recipes')
-    .update(row)
-    .eq('recipe_id', recipeId)
-    .select()
-    .single();
-
-  if (error) throw error;
-  return data as Recipe;
+  const res = await fetch(`/api/recipes/${encodeURIComponent(recipeId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(row),
+  });
+  const data = await parseJson<{ recipe: Recipe }>(res, 'Failed to update recipe');
+  return data.recipe;
 }
 
-export async function deleteRecipe(
-  supabase: SupabaseClient,
-  recipeId: string,
-  sourceFilePath?: string | null
-): Promise<void> {
-  if (sourceFilePath) {
-    await supabase.storage.from(BUCKET).remove([sourceFilePath]);
-  }
-
-  const { error } = await supabase.from('recipes').delete().eq('recipe_id', recipeId);
-  if (error) throw error;
+export async function deleteRecipe(recipeId: string): Promise<void> {
+  const res = await fetch(`/api/recipes/${encodeURIComponent(recipeId)}`, {
+    method: 'DELETE',
+  });
+  await parseJson(res, 'Failed to delete recipe');
 }

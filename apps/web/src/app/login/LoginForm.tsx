@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { createClient } from '@/lib/supabase/client';
+import { authClient } from '@/lib/auth-client';
 
 export default function LoginForm() {
   const router = useRouter();
@@ -19,11 +19,10 @@ export default function LoginForm() {
     setLoading(true);
     setError('');
 
-    const supabase = createClient();
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    const { error } = await authClient.signIn.email({ email, password });
 
     if (error) {
-      setError(error.message);
+      setError(error.message || 'Invalid email or password.');
       setLoading(false);
       return;
     }
